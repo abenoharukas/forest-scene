@@ -996,41 +996,41 @@ export function makeFoamStreakTexture() {
   return toTexture(c);
 }
 
-// Dense natural woodland-brook gravel bed (like Cozy Country): thousands of
-// crisp small-to-medium warm buff, river-grey, mossy-olive, and cream pebbles
-// over dark wet crevices — visible all the way across the clear stream.
+// Bright, chunky river-limestone & cream-pebble gravel bed matching crystal-clear
+// mountain spring water: pale warm-cream, ivory, and light river-stone cobbles
+// over crisp soft taupe crevices so sunlit deep water glows luminous and clear.
 export function makeBedTexture() {
   const S = 512;
   const c = canvas(S, S);
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#3f4536';
+  ctx.fillStyle = '#9b9a8e';
   ctx.fillRect(0, 0, S, S);
 
-  // broad subtle patches of mossy olive and warm sandy silt
-  const washes = ['#49513c', '#565441', '#3b4434', '#505742', '#5e5a46'];
-  for (let i = 0; i < 80; i++) {
+  // subtle light sandy-limestone mineral washes
+  const washes = ['#b8b5a7', '#a6a79b', '#c6c2b4', '#94978b', '#b2afa2'];
+  for (let i = 0; i < 70; i++) {
     ctx.fillStyle = washes[(Math.random() * washes.length) | 0];
-    ctx.globalAlpha = 0.24 + Math.random() * 0.2;
+    ctx.globalAlpha = 0.28 + Math.random() * 0.22;
     ctx.beginPath();
-    ctx.arc(Math.random() * S, Math.random() * S, 16 + Math.random() * 40, 0, Math.PI * 2);
+    ctx.arc(Math.random() * S, Math.random() * S, 18 + Math.random() * 44, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // dense multi-sized river gravel & pebbles (seamless wrap)
+  // chunky bright limestone & river-pebble cobbles (seamless wrap)
   const tones = [
-    '#9a947b', '#afa88d', '#7c8169', '#6b725b',
-    '#c2bba0', '#88836d', '#5d644f', '#a59d82', '#908d78',
+    '#ebe6d8', '#e0dacb', '#d4cec0', '#c8c4b6',
+    '#f2eee2', '#dcd7c9', '#bab9ac', '#e6e1d3', '#cbc6b8',
   ];
-  for (let i = 0; i < 3200; i++) {
+  for (let i = 0; i < 2400; i++) {
     const x = Math.random() * S;
     const y = Math.random() * S;
-    const r = 1.8 + Math.pow(Math.random(), 1.9) * 8.5;
-    const ry = r * (0.60 + Math.random() * 0.36);
+    const r = 3.2 + Math.pow(Math.random(), 1.65) * 14.5;
+    const ry = r * (0.62 + Math.random() * 0.34);
     const rot = Math.random() * Math.PI;
     const col = tones[(Math.random() * tones.length) | 0];
 
-    const xs = x < 14 ? [0, S] : x > S - 14 ? [0, -S] : [0];
-    const ys = y < 14 ? [0, S] : y > S - 14 ? [0, -S] : [0];
+    const xs = x < 22 ? [0, S] : x > S - 22 ? [0, -S] : [0];
+    const ys = y < 22 ? [0, S] : y > S - 22 ? [0, -S] : [0];
     for (const ox of xs) {
       for (const oy of ys) {
         const px = x + ox, py = y + oy;
@@ -1038,23 +1038,23 @@ export function makeBedTexture() {
         ctx.translate(px, py);
         ctx.rotate(rot);
 
-        ctx.globalAlpha = 0.42;
-        ctx.fillStyle = '#24291e';
+        ctx.globalAlpha = 0.34;
+        ctx.fillStyle = '#5c5f55';
         ctx.beginPath();
-        ctx.ellipse(0.9, 1.3, r * 1.06, ry * 1.06, 0, 0, Math.PI * 2);
+        ctx.ellipse(1.2, 1.8, r * 1.08, ry * 1.08, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.globalAlpha = 0.85 + Math.random() * 0.15;
+        ctx.globalAlpha = 0.90 + Math.random() * 0.10;
         ctx.fillStyle = col;
         ctx.beginPath();
         ctx.ellipse(0, 0, r, ry, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        if (r > 3.0) {
-          ctx.globalAlpha = 0.36;
-          ctx.fillStyle = '#dcd5bc';
+        if (r > 4.2) {
+          ctx.globalAlpha = 0.48;
+          ctx.fillStyle = '#faf8f0';
           ctx.beginPath();
-          ctx.ellipse(-r * 0.22, -ry * 0.24, r * 0.48, ry * 0.34, 0, 0, Math.PI * 2);
+          ctx.ellipse(-r * 0.22, -ry * 0.24, r * 0.48, ry * 0.36, 0, 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.restore();

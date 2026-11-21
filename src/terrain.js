@@ -39,12 +39,12 @@ export function terrainHeight(x, z) {
   h += Math.sin(x * 0.021 + 1.3) * Math.cos(z * 0.024 + 0.5) * 2.6 * smoothstep(7, 28, bankDist);
   h += Math.sin(x * 0.0085 - 0.7) * Math.cos(z * 0.0095 + 1.1) * 3.8 * smoothstep(35, 130, bankDist);
 
-  // carve a shallow natural gravel brook channel below the local waterline
+  // carve a real ~2.15m–3.0m deep river channel below the local waterline
   const bank = bed + 4.5;
   if (d < bank) {
     const k = THREE.MathUtils.clamp((bank - d) / (bank - bed), 0, 1);
-    const centerDepth = 0.96 + 0.22 * smoothstep(6.5, 22.0, bed);
-    h = THREE.MathUtils.lerp(h, lvlSharp - centerDepth, smoothstep(0.08, 1.0, k));
+    const centerDepth = 2.15 + 0.85 * smoothstep(6.5, 22.0, bed);
+    h = THREE.MathUtils.lerp(h, lvlSharp - centerDepth, smoothstep(0.06, 1.0, k));
   }
   return h;
 }

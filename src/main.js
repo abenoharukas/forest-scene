@@ -240,7 +240,8 @@ function animate() {
   world.updateAtmosphere(dt, renderer);
   streaming.update(camera);
   world.followSky(camera);
-  stream.update(dt);
+  ground.update(dt);
+  stream.update(dt, world);
   garden.update(t, world.getLanternGlow());
   particles.update(dt, t);
   controls.update();

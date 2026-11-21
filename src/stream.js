@@ -8,14 +8,15 @@ import { terrainHeight } from './terrain.js';
 import { makeRockTexture, makeBedTexture } from './textures.js';
 import { withSeed } from './rng.js';
 
-// Clear woodland brook inspired directly by Cozy Country (Protopop):
-//   - Crystal-clear spring water (zero swimming-pool blue!) revealing a dense,
-//     wave-refracted river-gravel bed all the way across the channel.
-//   - Warm olive-sage & mossy forest-canopy reflections with silky, feathery
-//     longitudinal current threads and soft frothy whitewater rapids.
-//   - Soft drifting mist / spray puffs rising over cascades and rocky riffles.
-//   - Sculpted, warm sunlit sandstone/limestone boulders firmly embedded in
-//     the banks and streambed (de-overlapped so rocks never stack or float).
+// Crystal-clear, sparkling woodland brook:
+//   - Multi-layer normal-mapped & procedural micro-ripples with crisp HDR sun
+//     sparkles and sky/canopy Fresnel glints (catching UnrealBloomPass gently).
+//   - Luminous aqua-jade / emerald-mint water with Beer-Lambert depth absorption
+//     and strong dappled sunlight vs deep emerald shadow contrast.
+//   - Crisp interlaced flowing caustics refracted onto the gravel bed, submerged
+//     cobbles, and underwater boulder flanks.
+//   - Dark rippled waterline contact reflections + lacy bubbly foam wakes around
+//     emergent boulders, translucent airy cascades, and drifting golden leaves.
 
 const WATER_Y_OFFSET = -0.06;
 const waterSurfaceAt = (t) => levelAt(t) + WATER_Y_OFFSET;
@@ -24,12 +25,24 @@ const ORIGINAL_LENGTH = 326.409;
 const LENGTH_RATIO = STREAM_LENGTH / ORIGINAL_LENGTH;
 const perLength = (authored) => Math.round(authored * LENGTH_RATIO);
 
-const SUN_DIR = new THREE.Vector3(60, 92, -120).normalize();
+const DEFAULT_SUN_DIR = new THREE.Vector3(60, 92, -120).normalize();
+const DEFAULT_SUN_COL = new THREE.Color('#ffd9a0');
+const DEFAULT_SKY_COL = new THREE.Color('#a8d0e4');
 
-// Shallow mountain brook profile (0.20m at banks -> ~0.70m in chutes, ~0.92m in wide 50m pools)
+function loadWaterNormalMap() {
+  const loader = new THREE.TextureLoader();
+  const tex = loader.load('waternormals.jpg');
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+// Deep, crystal-clear river profile (~0.65m at banks -> ~2.65m in chutes, ~3.85m in wide basins)
 function bedDepth(cross, hw = 12.0) {
-  const centerExtra = 0.50 + 0.22 * THREE.MathUtils.clamp((hw - 6.0) / 16.0, 0, 1);
-  return 0.20 + centerExtra * (1 - cross * cross);
+  const centerExtra = 2.00 + 1.20 * THREE.MathUtils.clamp((hw - 6.0) / 16.0, 0, 1);
+  const c4 = cross * cross * cross * cross;
+  return 0.65 + centerExtra * (1 - c4);
 }
 
 function plungeInfoAt(t) {
@@ -58,6 +71,12 @@ const GLSL_BROOK_COMMON = /* glsl */ `
     return fract(p.x * p.y * (p.x + p.y));
   }
 
+  vec2 wHash22(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+  }
+
   // Smooth quintic value noise + analytical gradient: vec3(val, ddx, ddy)
   vec3 wNoiseGrad(vec2 p) {
     vec2 i = floor(p);
@@ -79,13 +98,47 @@ const GLSL_BROOK_COMMON = /* glsl */ `
     );
   }
 
-  // Three-octave silky anisotropic flow FBM for feathery Cozy Country water streaks
+  // Three-octave silky anisotropic flow FBM for lacy foam & flow threads
   float wFlowFbm(vec2 p, float tShift) {
     float v = 0.0;
     v += 0.52 * wNoiseGrad(p + vec2(tShift, 0.0)).x;
     v += 0.31 * wNoiseGrad(p * vec2(2.05, 2.35) + vec2(tShift * 1.65, 3.7)).x;
     v += 0.17 * wNoiseGrad(p * vec2(4.10, 4.70) + vec2(tShift * 2.40, -5.1)).x;
     return v;
+  }
+
+  // Animated Voronoi cellular ridge caustic network (crisp bright web filaments)
+  float wVoronoiCaustic(vec2 p, float t) {
+    vec2 n = floor(p);
+    vec2 f = fract(p);
+    float md1 = 8.0;
+    float md2 = 8.0;
+    for (int j = -1; j <= 1; j++) {
+      for (int i = -1; i <= 1; i++) {
+        vec2 g = vec2(float(i), float(j));
+        vec2 o = wHash22(n + g);
+        o = 0.5 + 0.42 * sin(t * 1.65 + 6.2831 * o);
+        vec2 r = g + o - f;
+        float d = dot(r, r);
+        if (d < md1) {
+          md2 = md1;
+          md1 = d;
+        } else if (d < md2) {
+          md2 = d;
+        }
+      }
+    }
+    float edge = sqrt(md2) - sqrt(md1);
+    return pow(1.0 - smoothstep(0.0, 0.24, edge), 1.85);
+  }
+
+  // Dual-layer flowing caustics with organic warp
+  float wCaustics(vec2 uv, float t) {
+    vec2 w1 = uv * 1.55 + vec2(t * 0.65, -t * 0.18);
+    vec2 w2 = mat2(0.84, -0.54, 0.54, 0.84) * (uv * 2.15 + vec2(t * 0.92, t * 0.24));
+    float c1 = wVoronoiCaustic(w1, t * 0.85);
+    float c2 = wVoronoiCaustic(w2, t * 1.10 + 2.3);
+    return clamp(c1 * 0.65 + c2 * 0.55 + c1 * c2 * 0.45, 0.0, 1.35);
   }
 
   float wSunShadow(ReflectedLight rl) {
@@ -98,18 +151,22 @@ const GLSL_BROOK_COMMON = /* glsl */ `
 export function createStream() {
   return withSeed(20250615, () => {
     const group = new THREE.Group();
+    const normalMap = loadWaterNormalMap();
+
     const uniforms = {
       uTime: { value: 0 },
-      uSunDir: { value: SUN_DIR.clone() },
+      uSunDir: { value: DEFAULT_SUN_DIR.clone() },
+      uSunColor: { value: DEFAULT_SUN_COL.clone() },
+      uSkyColor: { value: DEFAULT_SKY_COL.clone() },
+      uNormalMap: { value: normalMap },
     };
 
-    group.add(buildBedRibbon(uniforms));
-
+    // Real terrain (ground.js) is the single unified riverbed — no floating fake bed sheet!
     const water = buildWaterRibbon(uniforms);
     group.add(water.mesh);
 
     const rockTex = makeRockTexture();
-    const rockMat = makePainterlyBoulderMaterial(rockTex);
+    const rockMat = makePainterlyBoulderMaterial(rockTex, uniforms);
     const variants = [buildSculptedRockGeo(0), buildSculptedRockGeo(1), buildSculptedRockGeo(2)];
     const dummy = new THREE.Object3D();
     const col = new THREE.Color();
@@ -161,22 +218,33 @@ export function createStream() {
       placedRocks.push({ x: cx, z: cz, r: horizR });
 
       const sx = s * (0.90 + Math.random() * 0.36);
-      const sy = s * (flat ? 0.36 + Math.random() * 0.22 : 0.54 + Math.random() * 0.30);
+      const baseSy = s * (flat ? 0.36 + Math.random() * 0.22 : 0.54 + Math.random() * 0.30);
       const sz = s * (0.90 + Math.random() * 0.36);
-      const rx = (Math.random() - 0.5) * 0.22;
+      const rx = (Math.random() - 0.5) * 0.18;
       const ry = Math.random() * Math.PI * 2;
-      const rz = (Math.random() - 0.5) * 0.22;
+      const rz = (Math.random() - 0.5) * 0.18;
 
-      dummy.position.set(cx, y, cz);
+      // Anchor every boulder's base firmly into the deep riverbed/bank so nothing floats underwater
+      const groundY = minGroundAround(cx, cz, s * 0.85);
+      const topY = y + 0.85 * baseSy;
+      const minBotY = groundY - 0.85;
+      let sy = baseSy;
+      let cy = y;
+      if (y - 0.45 * baseSy > minBotY) {
+        sy = Math.max(baseSy, (topY - minBotY) / 1.30);
+        cy = topY - 0.85 * sy;
+      }
+
+      dummy.position.set(cx, cy, cz);
       dummy.rotation.set(rx, ry, rz);
       dummy.scale.set(sx, sy, sz);
       dummy.updateMatrix();
 
-      // Warm cream/buff sandstone to light grey-ochre (in sRGB so stones stay bright like Cozy Country)
+      // Warm cream/buff river stones
       col.setHSL(
         0.10 + (Math.random() - 0.5) * 0.03,
-        0.12 + Math.random() * 0.10,
-        0.78 + Math.random() * 0.16,
+        0.10 + Math.random() * 0.09,
+        0.80 + Math.random() * 0.14,
         THREE.SRGBColorSpace
       );
 
@@ -218,12 +286,12 @@ export function createStream() {
     // ---- 1. Hand-placed hero boulders framing the 2x wider variable-width opening reach ----
     {
       const hero = [
-        { t: originalT(0.382), lat: 13.5, s: 1.85 }, // foreground right-bank anchor boulder
-        { t: originalT(0.402), lat: -10.8, s: 1.45 }, // shallow left-margin boulder in wide pool
-        { t: originalT(0.422), lat: 11.8, s: 1.55 }, // right pool-margin boulder catching ripples
-        { t: originalT(0.452), lat: -14.2, s: 1.70 }, // mossy bank boulder along wide basin
-        { t: originalT(0.488), lat: 6.2, s: 1.35 },  // throat stone where wide pool narrows toward fall
-        { t: originalT(0.555), lat: -4.2, s: 1.25 }, // mid-riffle stone in upper run
+        { t: originalT(0.382), lat: 13.5, s: 1.85 },
+        { t: originalT(0.402), lat: -10.8, s: 1.45 },
+        { t: originalT(0.422), lat: 11.8, s: 1.55 },
+        { t: originalT(0.452), lat: -14.2, s: 1.70 },
+        { t: originalT(0.488), lat: 6.2, s: 1.35 },
+        { t: originalT(0.555), lat: -4.2, s: 1.25 },
       ];
       hero.forEach((hr, i) => {
         const { x, z } = lateral(hr.t, hr.lat);
@@ -285,7 +353,7 @@ export function createStream() {
       }
     }
 
-    // ---- 4. Emergent mid-brook stepping stones (denser in narrow runs, shallower margins in wide pools) ----
+    // ---- 4. Emergent mid-brook stepping stones ----
     {
       const streamStones = perLength(175);
       for (let i = 0; i < streamStones; i++) {
@@ -293,17 +361,16 @@ export function createStream() {
         const hw = halfWidthAt(tt);
         const narrow = narrownessAt(tt);
         const side = Math.random() < 0.5 ? 1 : -1;
-        // In wide pools, favour outer gravel bars so the middle stays an open clear mirror;
-        // in narrow runs, scatter stepping stones across the whole rocky chute.
         const uRad = narrow > 0.45 ? Math.random() : 0.35 + 0.65 * Math.random();
         const lat = side * uRad * Math.max(0.9, hw - 0.7);
         const { x, z } = lateral(tt, lat);
-        const s = 0.34 + Math.random() * 0.76;
+        const s = 0.58 + Math.random() * 0.92;
         const wy = waterSurfaceAt(tt);
-        const cross = Math.min(1, Math.abs(lat) / (hw + 1.0));
-        const bedY = levelAt(tt) - bedDepth(cross, hw);
-        const y = bedY + s * 0.36;
-        const sy = addBoulder(i % 3, x, z, y, s, wy, { flat: true, overlapK: 0.85 });
+        const bedY = terrainHeight(x, z);
+        // Keep stepping stones grounded directly on the real terrain riverbed
+        const emerge = Math.random() < 0.55;
+        const y = emerge ? Math.max(bedY + s * 0.35, wy - s * 0.34) : bedY + s * 0.38;
+        const sy = addBoulder(i % 3, x, z, y, s, wy, { flat: !emerge, overlapK: 0.85 });
         if (sy > 0 && y + sy * 0.85 > wy + 0.03 && y - sy < wy) {
           addRing(x, z, tt, s * 1.35);
         }
@@ -346,26 +413,36 @@ export function createStream() {
     // ---- 5. Submerged brook cobbles visible through the crystal-clear water ----
     group.add(buildSubmergedPebbles(buildSculptedRockGeo(3, 2), rockTex, uniforms, lateral));
 
-    // ---- 6. Soft feathery boulder wakes flush on the water surface ----
+    // ---- 6. Rippled waterline contact shadows & lacy wakes around emergent boulders ----
     if (foamRings.length) {
       group.add(buildWakeMesh(foamRings, uniforms));
     }
 
-    // ---- 7. Soft drifting mist / water-vapor puffs over cascades & rapids ----
+    // ---- 7. Subtle spray mist over waterfalls ----
     group.add(buildStreamMist(uniforms, lateral));
+
+    // ---- 8. Drifting golden autumn leaves riding the current ----
+    const leaves = buildFloatingLeaves(lateral);
+    group.add(leaves.mesh);
 
     return {
       group,
-      update(dt) {
+      update(dt, world) {
         uniforms.uTime.value += dt;
+        if (world) {
+          if (world.sunDir) uniforms.uSunDir.value.copy(world.sunDir);
+          if (world.PALETTE) {
+            uniforms.uSunColor.value.copy(world.PALETTE.sun);
+            uniforms.uSkyColor.value.copy(world.PALETTE.skyMid);
+          }
+        }
+        leaves.update(dt, uniforms.uTime.value);
       },
     };
   });
 }
 
-// Sculpted river-boulder geometry: planar rock facets + ridged bevels on
-// merged vertices so boulders look like natural chunky river stones instead of
-// smooth round potatoes or golf balls.
+// Sculpted river-boulder geometry: smooth-beveled natural river stones.
 function buildSculptedRockGeo(seedIdx, detail = 3) {
   const raw = new THREE.IcosahedronGeometry(1, detail);
   raw.deleteAttribute('uv');
@@ -373,7 +450,6 @@ function buildSculptedRockGeo(seedIdx, detail = 3) {
   const pos = g.attributes.position;
   const uvs = new Float32Array(pos.count * 2);
 
-  // Random planar cuts give each boulder variant natural sandstone facets
   const planes = [];
   for (let k = 0; k < 5; k++) {
     const dir = new THREE.Vector3(Math.random() - 0.5, (Math.random() - 0.3) * 0.9, Math.random() - 0.5).normalize();
@@ -386,20 +462,17 @@ function buildSculptedRockGeo(seedIdx, detail = 3) {
 
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
-    // Ridged rock noise for crisp stone planes with soft bevels
     const ridge1 = 1.0 - Math.abs(Math.sin(v.x * f1 + v.z * 1.3 + ph));
     const ridge2 = 1.0 - Math.abs(Math.cos(v.y * f2 - v.x * 1.5 + ph * 0.7));
-    let r = 0.88 + ridge1 * 0.16 + ridge2 * 0.08;
+    const r = 0.88 + ridge1 * 0.16 + ridge2 * 0.08;
     v.multiplyScalar(r);
 
-    // Soft planar chamfers (like Cozy Country's chunky painterly rocks)
     for (const pl of planes) {
       const proj = v.dot(pl.dir);
       if (proj > pl.cut) {
         v.addScaledVector(pl.dir, -(proj - pl.cut) * 0.68);
       }
     }
-    // Flatter base so rocks sit naturally on ground/bed
     if (v.y < 0) v.y *= 0.68;
     else v.y *= 0.88;
 
@@ -413,10 +486,9 @@ function buildSculptedRockGeo(seedIdx, detail = 3) {
   return g;
 }
 
-// Dedicated painterly boulder shader: warm golden-cream sunlit faces & neutral
-// olive-slate shadows (never violet-purple!), broken natural moss patches,
-// subtle wet waterline rim, and warm olive underwater tint.
-function makePainterlyBoulderMaterial(rockTex) {
+// Painterly boulder shader: warm sunlit stone, wet darkened waterline band,
+// and underwater aqua-jade absorption with dancing caustics on submerged faces.
+function makePainterlyBoulderMaterial(rockTex, uniforms) {
   const mat = new THREE.MeshStandardMaterial({
     map: rockTex,
     roughness: 0.95,
@@ -425,7 +497,8 @@ function makePainterlyBoulderMaterial(rockTex) {
   mat.userData.skipToon = true;
 
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uSunDir = { value: SUN_DIR.clone() };
+    shader.uniforms.uSunDir = uniforms.uSunDir;
+    shader.uniforms.uTime = uniforms.uTime;
     shader.vertexShader = `
       attribute float aWaterY;
       varying vec3 vRockWPos;
@@ -459,6 +532,7 @@ function makePainterlyBoulderMaterial(rockTex) {
 
     shader.fragmentShader = `
       uniform vec3 uSunDir;
+      uniform float uTime;
       varying vec3 vRockWPos;
       varying vec3 vRockWNrm;
       varying float vRockWaterY;
@@ -470,38 +544,46 @@ function makePainterlyBoulderMaterial(rockTex) {
           float shadow = wSunShadow(reflectedLight);
           vec3 N = normalize(vRockWNrm);
           float dy = vRockWPos.y - vRockWaterY;
+          float tW = mod(uTime, 3600.0);
 
           vec3 albedo = diffuseColor.rgb;
 
-          // Broken, dappled yellow-green moss patches only on select stone pockets
+          // Broken dappled moss patches on upper stone faces
           float m1 = wNoiseGrad(vRockWPos.xz * 0.95 + vec2(3.1, 7.4)).x;
           float m2 = wNoiseGrad(vRockWPos.xz * 2.7 - vec2(5.2, 1.8)).x;
           float mossSignal = m1 * 0.65 + m2 * 0.35 + N.y * 0.35;
-          float mossMask = smoothstep(0.92, 1.12, mossSignal) * smoothstep(0.08, 0.28, dy);
+          float mossMask = smoothstep(0.94, 1.14, mossSignal) * smoothstep(0.10, 0.30, dy);
           vec3 mossCol = vec3(0.24, 0.36, 0.085);
-          albedo = mix(albedo, mossCol, mossMask * 0.78);
+          albedo = mix(albedo, mossCol, mossMask * 0.72);
 
-          // Gentle wet river-stone darkening right along the waterline
-          float wetRim = 1.0 - smoothstep(-0.02, 0.16, dy);
-          albedo *= mix(1.0, 0.70, wetRim);
+          // Glossy wet waterline darkening band
+          float wetRim = 1.0 - smoothstep(-0.02, 0.22, dy);
+          albedo *= mix(1.0, 0.56, wetRim);
 
-          // Warm sunlit cream-sandstone vs neutral mossy-slate shadow (like Cozy Country)
           float sunFace = smoothstep(0.05, 0.38, dot(N, uSunDir)) * shadow;
           float skyUp = N.y * 0.5 + 0.5;
-          vec3 shadowLight = mix(vec3(0.28, 0.31, 0.27), vec3(0.46, 0.50, 0.45), skyUp);
-          vec3 sunLight    = vec3(1.08, 0.98, 0.78);
+          vec3 shadowLight = mix(vec3(0.26, 0.32, 0.30), vec3(0.46, 0.52, 0.49), skyUp);
+          vec3 sunLight    = vec3(1.10, 1.00, 0.82);
           vec3 rockCol = albedo * mix(shadowLight, sunLight, sunFace);
 
-          // Soft warm rim on sunlit top edges
           vec3 V = normalize(cameraPosition - vRockWPos);
-          float rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.8) * sunFace * 0.22;
-          rockCol += albedo * vec3(1.0, 0.92, 0.72) * rim;
+          // Subtle wet sheen right above the waterline
+          vec3 H = normalize(uSunDir + V);
+          float wetSpec = pow(max(dot(N, H), 0.0), 42.0) * wetRim * smoothstep(-0.02, 0.06, dy) * shadow * 0.45;
+          rockCol += vec3(0.95, 0.96, 0.90) * wetSpec;
 
-          // Subtle clear-water olive softening below the waterline
+          float rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.8) * sunFace * 0.20;
+          rockCol += albedo * vec3(1.0, 0.92, 0.74) * rim;
+
+          // Calibrated linear-space underwater absorption (prevents ACES/bloom blowout)
           float subDepth = max(0.0, -dy);
           if (subDepth > 0.0) {
-            float absorb = clamp(subDepth * 0.75, 0.0, 0.42);
-            rockCol = mix(rockCol * 0.86, vec3(0.11, 0.16, 0.09), absorb);
+            float caust = wCaustics(vRockWPos.xz * 0.52, tW);
+            rockCol *= 0.42;
+            rockCol += vec3(0.14, 0.19, 0.12) * caust * shadow * max(N.y * 0.7 + 0.3, 0.0) * exp(-subDepth * 0.45) * 0.26;
+            float absorb = clamp(1.0 - exp(-subDepth * 0.46), 0.0, 0.62);
+            vec3 waterTint = mix(vec3(0.020, 0.048, 0.042), vec3(0.080, 0.135, 0.105), shadow);
+            rockCol = mix(rockCol, waterTint, absorb);
           }
 
           outgoingLight = rockCol;
@@ -509,12 +591,11 @@ function makePainterlyBoulderMaterial(rockTex) {
         #include <opaque_fragment>`
       );
   };
-  mat.customProgramCacheKey = () => 'painterly-brook-boulder';
+  mat.customProgramCacheKey = () => 'painterly-brook-boulder-v2';
   return mat;
 }
 
-// Submerged river cobbles scattered across the gravel bed: clear warm-olive &
-// buff tones with soft sunlit water-ripple shimmer (zero blue tint!).
+// Submerged river cobbles with crisp dancing caustic filaments & jade depth tint.
 function buildSubmergedPebbles(baseGeo, rockTex, uniforms, lateral) {
   const COUNT = perLength(1900);
   const geo = baseGeo.clone();
@@ -574,23 +655,21 @@ function buildSubmergedPebbles(baseGeo, rockTex, uniforms, lateral) {
           float tW = mod(uTime, 3600.0);
           float upFace = clamp(vPebWNrm.y * 0.5 + 0.5, 0.0, 1.0);
 
-          vec3 litStone = diffuseColor.rgb * mix(vec3(0.36, 0.40, 0.34), vec3(0.88, 0.84, 0.68), shadow * upFace);
+          vec3 litStone = diffuseColor.rgb * mix(vec3(0.060, 0.095, 0.075), vec3(0.20, 0.24, 0.17), shadow * upFace);
 
-          // Soft organic sunlit water-ripple shimmer (no honeycomb grid)
-          float r1 = wNoiseGrad(vPebWPos.xz * 1.35 + vec2(tW * 0.85, -tW * 0.55)).x;
-          float r2 = wNoiseGrad(vPebWPos.xz * 2.20 - vec2(tW * 0.60, tW * 0.75)).x;
-          float shimmer = smoothstep(0.56, 0.84, r1 * 0.55 + r2 * 0.55) * shadow * max(vPebWNrm.y, 0.0);
-          litStone += vec3(0.18, 0.19, 0.12) * shimmer * exp(-vSubDepth * 0.9);
+          // Crisp sunlit Voronoi caustics dancing over deep submerged cobbles (calibrated for linear sRGB)
+          float caust = wCaustics(vPebWPos.xz * 0.46, tW);
+          litStone += vec3(0.12, 0.17, 0.10) * caust * shadow * max(vPebWNrm.y, 0.0) * exp(-vSubDepth * 0.35) * 0.26;
 
-          // Mild mossy-olive water depth softening (stays crisp and readable!)
-          vec3 brookTint = mix(vec3(0.06, 0.09, 0.055), vec3(0.12, 0.16, 0.095), shadow);
-          float absorb = clamp(vSubDepth * 0.42, 0.0, 0.34);
+          // Rich natural mossy-emerald underwater depth tint (zero overexposure)
+          vec3 brookTint = mix(vec3(0.018, 0.045, 0.038), vec3(0.070, 0.125, 0.095), shadow);
+          float absorb = clamp(1.0 - exp(-vSubDepth * 0.36), 0.0, 0.62);
           outgoingLight = mix(litStone, brookTint, absorb);
         }
         #include <opaque_fragment>`
       );
   };
-  mat.customProgramCacheKey = () => 'submerged-brook-pebbles';
+  mat.customProgramCacheKey = () => 'submerged-brook-pebbles-v2';
 
   const pebbles = new THREE.InstancedMesh(geo, mat, COUNT);
   pebbles.receiveShadow = true;
@@ -602,9 +681,8 @@ function buildSubmergedPebbles(baseGeo, rockTex, uniforms, lateral) {
     const hw = halfWidthAt(tt);
     const lat = (Math.random() * 2 - 1) * (hw - 0.25);
     const { x, z } = lateral(tt, lat);
-    const s = 0.12 + Math.random() * 0.34;
-    const cross = Math.min(1, Math.abs(lat) / (hw + 1.0));
-    const y = levelAt(tt) - bedDepth(cross, hw) + s * 0.22;
+    const s = 0.26 + Math.random() * 0.62;
+    const y = terrainHeight(x, z) + s * 0.14;
     const wy = waterSurfaceAt(tt);
 
     dummy.position.set(x, y, z);
@@ -614,9 +692,9 @@ function buildSubmergedPebbles(baseGeo, rockTex, uniforms, lateral) {
     pebbles.setMatrixAt(i, dummy.matrix);
 
     const tone = Math.random();
-    if (tone < 0.45) col.setHSL(0.11, 0.18, 0.62 + Math.random() * 0.16, THREE.SRGBColorSpace); // warm buff/sand
-    else if (tone < 0.78) col.setHSL(0.16, 0.08, 0.54 + Math.random() * 0.16, THREE.SRGBColorSpace); // neutral warm grey
-    else col.setHSL(0.23, 0.20, 0.46 + Math.random() * 0.14, THREE.SRGBColorSpace); // mossy olive stone
+    if (tone < 0.55) col.setHSL(0.11, 0.10, 0.80 + Math.random() * 0.14, THREE.SRGBColorSpace);
+    else if (tone < 0.85) col.setHSL(0.14, 0.07, 0.72 + Math.random() * 0.14, THREE.SRGBColorSpace);
+    else col.setHSL(0.28, 0.08, 0.62 + Math.random() * 0.12, THREE.SRGBColorSpace);
     pebbles.setColorAt(i, col);
 
     depthArr[i] = Math.max(0.04, wy - y);
@@ -629,8 +707,8 @@ function buildSubmergedPebbles(baseGeo, rockTex, uniforms, lateral) {
   return pebbles;
 }
 
-// Dense river-gravel bed with flowing wave-refraction UV distortion so the
-// pebbles visibly shimmer beneath the clear water like Cozy Country.
+// Refracted river-gravel bed with crisp flowing Voronoi caustic webs and
+// crystal aqua-jade / deep emerald shadow contrast.
 function buildBedRibbon(uniforms) {
   const SEGS = Math.round(1.5 * STREAM_LENGTH);
   const STEPS = 26;
@@ -657,7 +735,6 @@ function buildBedRibbon(uniforms) {
       const cross = Math.abs(v * 2 - 1);
       const by = lvl - bedDepth(cross, rawHw);
       positions.push(p.x + bx * lat, by, p.z + bz * lat);
-      // World-metre UV scale so gravel grain size stays crisp & uniform at every width
       uvs.push(t * STREAM_LENGTH * 0.34, lat * 0.34);
       bedDepthAttr.push(Math.max(0.02, wy - by));
       flowAttr.push(fx, fz);
@@ -688,6 +765,7 @@ function buildBedRibbon(uniforms) {
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime;
+    shader.uniforms.uNormalMap = uniforms.uNormalMap;
     shader.vertexShader = `
       attribute float aBedDepth;
       attribute vec2 aBedFlow;
@@ -704,6 +782,7 @@ function buildBedRibbon(uniforms) {
 
     shader.fragmentShader = `
       uniform float uTime;
+      uniform sampler2D uNormalMap;
       varying vec3 vBedWPos;
       varying float vBedDepth;
       varying vec2 vBedFlow;
@@ -715,40 +794,41 @@ function buildBedRibbon(uniforms) {
           float shadow = wSunShadow(reflectedLight);
           float tW = mod(uTime, 3600.0);
 
-          // Flowing ripple refraction distorts the gravel bed subtly as water streams over it
-          vec2 flowUv = vec2(vMapUv.x * 2.4 + tW * 2.1, vMapUv.y * 2.8);
-          vec3 refWave = wNoiseGrad(flowUv);
-          vec2 refractedUv = vMapUv + refWave.yz * (0.024 * clamp(vBedDepth * 1.8, 0.2, 1.0));
+          // Strong depth-proportional optical refraction distorts the deep limestone riverbed
+          vec2 nUv1 = vec2(vMapUv.x * 0.36 + tW * 0.30, vMapUv.y * 0.44);
+          vec2 nUv2 = vec2(vMapUv.x * 0.78 + tW * 0.50, vMapUv.y * 0.86 - tW * 0.09);
+          vec2 refN = (texture2D(uNormalMap, nUv1).xy * 2.0 - 1.0) * 0.62
+                    + (texture2D(uNormalMap, nUv2).xy * 2.0 - 1.0) * 0.38;
+          vec2 refractedUv = vMapUv + refN * (0.14 * clamp(vBedDepth * 0.55, 0.22, 1.35));
           vec3 gravelTex = texture2D(map, refractedUv).rgb;
 
-          // Warm sunlit river gravel vs cool mossy-olive shade
-          vec3 gravel = gravelTex * mix(vec3(0.42, 0.47, 0.39), vec3(0.96, 0.92, 0.76), shadow);
+          // Rich natural mossy-green riverbed calibrated in linear space (matches shoreline grass exposure)
+          vec3 gravel = gravelTex * mix(vec3(0.055, 0.095, 0.070), vec3(0.14, 0.21, 0.12), shadow);
 
-          // Soft organic sunlit ripple caustics (no Voronoi grid lines!)
-          float c1 = wNoiseGrad(vec2(vMapUv.x * 3.8 + tW * 1.6, vMapUv.y * 4.2 - tW * 0.5)).x;
-          float c2 = wNoiseGrad(mat2(0.8, -0.6, 0.6, 0.8) * vec2(vMapUv.x * 4.5 - tW * 1.1, vMapUv.y * 4.8 + tW * 0.7)).x;
-          float sunShimmer = smoothstep(0.58, 0.86, c1 * 0.52 + c2 * 0.52) * shadow;
-          gravel += vec3(0.18, 0.20, 0.13) * sunShimmer * exp(-vBedDepth * 0.85);
+          // Crisp sunlit golden-green caustic filaments dancing over the mossy riverbed
+          float caust = wCaustics(vec2(vMapUv.x * 1.25, vMapUv.y * 1.35) + refN * 0.26, tW);
+          vec3 caustCol = mix(vec3(0.04, 0.07, 0.05), vec3(0.14, 0.19, 0.11), shadow);
+          gravel += caustCol * caust * (0.08 + 0.92 * shadow) * exp(-vBedDepth * 0.32) * 0.24;
 
-          // Gentle mossy-sage depth softening so deep middle feels watery yet stays transparent
-          vec3 poolFloor = mix(vec3(0.065, 0.095, 0.058), vec3(0.13, 0.17, 0.105), shadow);
-          float absorb = smoothstep(0.12, 0.95, vBedDepth) * 0.32;
+          // Deep natural mossy-celadon depth absorption (zero washed-out white)
+          vec3 poolFloor = mix(vec3(0.015, 0.042, 0.036), vec3(0.065, 0.125, 0.092), shadow);
+          float absorb = clamp(1.0 - exp(-vBedDepth * 0.40), 0.0, 0.64);
           outgoingLight = mix(gravel, poolFloor, absorb);
         }
         #include <opaque_fragment>`
       );
   };
-  mat.customProgramCacheKey = () => 'cozy-gravel-bed';
+  mat.customProgramCacheKey = () => 'crystal-caustic-bed-v2';
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   return mesh;
 }
 
-// Clear, silky, foamy woodland-brook surface (zero blue swimming-pool tint!).
+// Crystal-clear, sparkling, multi-layer normal-mapped woodland brook surface.
 function buildWaterRibbon(uniforms) {
   const SEGS = Math.round(2.0 * STREAM_LENGTH);
-  const COLS = 42;
+  const COLS = 44;
   const positions = [];
   const uvs = [];
   const depthAttr = [];
@@ -781,10 +861,7 @@ function buildWaterRibbon(uniforms) {
       const wz = p.z + bz * lat;
 
       const th = terrainHeight(wx, wz);
-      const bedCross = Math.min(1, Math.abs(lat) / (hw + 1.8));
-      const by = levelAt(t) - bedDepth(bedCross, hw);
-      const floorY = Math.max(th, by);
-      let realDepth = wy - floorY;
+      let realDepth = wy - th;
       if (casc > 0.05) {
         const chuteCore = (1 - THREE.MathUtils.smoothstep(Math.abs(lat) / (hw + 0.5), 0.68, 1.02)) * 0.42 * casc;
         realDepth = Math.max(realDepth, chuteCore);
@@ -824,7 +901,8 @@ function buildWaterRibbon(uniforms) {
     color: 0xffffff,
     transparent: true,
     depthWrite: false,
-    roughness: 1.0,
+    side: THREE.DoubleSide,
+    roughness: 0.15,
     metalness: 0.0,
   });
   mat.userData.skipToon = true;
@@ -832,6 +910,9 @@ function buildWaterRibbon(uniforms) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime;
     shader.uniforms.uSunDir = uniforms.uSunDir;
+    shader.uniforms.uSunColor = uniforms.uSunColor;
+    shader.uniforms.uSkyColor = uniforms.uSkyColor;
+    shader.uniforms.uNormalMap = uniforms.uNormalMap;
 
     shader.vertexShader = `
       attribute vec2 aWUv;
@@ -871,8 +952,11 @@ function buildWaterRibbon(uniforms) {
          vWFlow = aWFlow;
          {
            float tW = mod(uTime, 3600.0);
-           float swell = sin(aWUv.x * 2.1 + tW * 5.4 + aWUv.y * 8.0) * 0.038 * (aWCascade + 0.25 * aWNarrow)
-                       + cos(aWUv.x * 0.9 + tW * 2.5 - aWUv.y * 5.0) * 0.012 * smoothstep(0.04, 0.25, aWDepth);
+           float crossM = (aWUv.y * 2.0 - 1.0) * aWWidth;
+           float depthMask = smoothstep(0.03, 0.22, aWDepth);
+           float swell = sin(aWUv.x * 2.2 + tW * 5.6 + crossM * 1.1) * 0.042 * (aWCascade + 0.28 * aWNarrow)
+                       + cos(aWUv.x * 0.85 + tW * 2.7 - crossM * 0.65) * 0.018 * depthMask
+                       + sin(aWUv.x * 1.65 + tW * 3.8 + crossM * 1.45) * 0.011 * depthMask;
            transformed.y += swell;
            vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
          }`
@@ -881,6 +965,9 @@ function buildWaterRibbon(uniforms) {
     shader.fragmentShader = `
       uniform float uTime;
       uniform vec3 uSunDir;
+      uniform vec3 uSunColor;
+      uniform vec3 uSkyColor;
+      uniform sampler2D uNormalMap;
 
       varying vec3 vWPos;
       varying vec3 vWGeomNrm;
@@ -904,90 +991,180 @@ function buildWaterRibbon(uniforms) {
           float depth = max(0.0, vWDepth);
           float shadow = wSunShadow(reflectedLight);
 
-          float rush = clamp(0.32 + vWNarrow * 0.55 + vWCascade * 0.95 + vWPlunge.x * 0.45, 0.0, 1.5);
+          float rush = clamp(0.35 + vWNarrow * 0.55 + vWCascade * 1.05 + vWPlunge.x * 0.45, 0.0, 1.6);
 
-          // ---- 1. Smooth flowing wave normals (stretched along current) ----
-          vec2 wCoord1 = vec2(arcU * 0.48 + tW * (1.8 + rush * 0.9), crossM * 1.05);
-          vec2 wCoord2 = mat2(0.92, -0.39, 0.39, 0.92) * vec2(arcU * 1.10 + tW * (2.9 + rush * 1.2), crossM * 2.1 + 5.7);
-          vec3 ng1 = wNoiseGrad(wCoord1);
-          vec3 ng2 = wNoiseGrad(wCoord2);
+          // ---- 1. Bold, chunky, glassy 3-layer liquid ripples matching reference screenshot ----
+          vec2 warp = (wNoiseGrad(vec2(arcU * 0.16 + tW * 0.24, crossM * 0.22)).yz) * 0.26;
+          vec2 uvA = vec2(arcU * 0.14 + tW * (0.30 + rush * 0.15), crossM * 0.18) + warp;
+          vec2 uvB = mat2(0.93, -0.36, 0.36, 0.93) * vec2(arcU * 0.34 + tW * (0.50 + rush * 0.22), crossM * 0.42 + 3.1);
+          vec2 uvC = mat2(0.82, 0.57, -0.57, 0.82) * vec2(arcU * 0.72 + tW * (0.78 + rush * 0.28), crossM * 0.82 - 7.4);
 
+          vec3 nA = texture2D(uNormalMap, uvA).xyz * 2.0 - 1.0;
+          vec3 nB = texture2D(uNormalMap, uvB).xyz * 2.0 - 1.0;
+          vec3 nC = texture2D(uNormalMap, uvC).xyz * 2.0 - 1.0;
+
+          vec3 ng1 = wNoiseGrad(vec2(arcU * 0.58 + tW * (2.0 + rush * 0.8), crossM * 1.25));
+
+          vec2 slope = nA.xy * 0.50 + nB.xy * 0.44 + nC.xy * 0.30 + ng1.yz * 0.16;
           vec3 flowDir = normalize(vec3(vWFlow.x, 0.0, vWFlow.y));
           vec3 crossDir = vec3(-flowDir.z, 0.0, flowDir.x);
-          float waveAmp = (0.09 + 0.11 * rush) * smoothstep(0.0, 0.14, depth);
-          vec3 wNormal = normalize(vWGeomNrm + flowDir * (ng1.y * 0.55 + ng2.y * 0.45) * waveAmp
-                                             + crossDir * (ng1.z * 0.55 + ng2.z * 0.45) * waveAmp);
+
+          float rippleStrength = (0.54 + 0.26 * rush) * smoothstep(0.0, 0.12, depth);
+          vec3 wNormal = normalize(vWGeomNrm + flowDir * slope.x * rippleStrength
+                                             + crossDir * slope.y * rippleStrength);
+
+          vec2 microSlope = nB.xy * 0.62 + nC.xy * 0.72;
+          vec3 sparkNormal = normalize(vWGeomNrm + flowDir * microSlope.x * (0.62 + 0.22 * rush)
+                                                 + crossDir * microSlope.y * (0.62 + 0.22 * rush));
 
           vec3 V = normalize(cameraPosition - vWPos);
           float NdotV = clamp(dot(wNormal, V), 0.0, 1.0);
 
-          // ---- 2. Natural woodland spring-water tint (olive-sage / mossy celadon, ZERO blue!) ----
-          vec3 cShallow = vec3(0.18, 0.23, 0.14); // clear warm spring glass
-          vec3 cDeep    = vec3(0.08, 0.15, 0.08); // soft mossy woodland pool (G > R >= B)
-          vec3 waterCol = mix(cShallow, cDeep, smoothstep(0.06, 0.68, depth));
+          // ---- 2. Crystal-clear luminous pale sea-glass in sun vs deep dark glass in tree shadow ----
+          vec3 sunTint = mix(vec3(1.0), uSunColor, 0.20);
+          vec3 cSunShallow = vec3(0.64, 0.80, 0.74) * sunTint;
+          vec3 cSunDeep    = vec3(0.44, 0.66, 0.60) * sunTint;
+          vec3 cShadeDeep  = vec3(0.045, 0.105, 0.100);
+          float depthFactor = 1.0 - exp(-depth * 0.58);
+          vec3 sunlitCol = mix(cSunShallow, cSunDeep, depthFactor);
+          vec3 waterCol  = mix(cShadeDeep, sunlitCol, shadow);
 
-          // Dappled forest shadow vs warm golden sunlight
-          waterCol *= mix(vec3(0.58, 0.66, 0.56), vec3(1.06, 1.05, 0.92), shadow);
+          // Crisp 3D glassy ripple relief (subtle dark wave troughs & bright glassy wave crests)
+          float rippleRelief = clamp(dot(wNormal, normalize(vec3(uSunDir.x * 0.5, 0.85, uSunDir.z * 0.5))), 0.0, 1.0);
+          waterCol *= mix(0.76, 1.18, smoothstep(0.35, 0.96, rippleRelief));
 
-          // ---- 3. Forest-canopy green + warm filtered sky Fresnel reflection ----
+          // ---- 3. Clean glassy sky & forest-canopy Fresnel reflection ----
           vec3 R = reflect(-V, wNormal);
           float ry = clamp(R.y, 0.0, 1.0);
-          vec3 canopyRefl = mix(vec3(0.075, 0.135, 0.052), vec3(0.19, 0.27, 0.11), shadow);
-          vec3 skySheen   = mix(vec3(0.32, 0.36, 0.30), vec3(0.56, 0.57, 0.46), smoothstep(0.0, 0.35, ry));
-          float treeCover = clamp((1.0 - smoothstep(0.12, 0.52, ry)) * 0.72 + (1.0 - shadow) * 0.35, 0.0, 0.88);
-          vec3 envRefl = mix(skySheen, canopyRefl, treeCover);
+          vec3 canopyRefl = mix(vec3(0.04, 0.085, 0.080), vec3(0.16, 0.26, 0.20), shadow);
+          vec3 skyRefl    = mix(vec3(0.78, 0.86, 0.84), vec3(0.96, 0.98, 0.96), smoothstep(0.08, 0.55, ry));
+          float treeMask  = clamp((1.0 - smoothstep(0.08, 0.42, ry)) * 0.48 + (1.0 - shadow) * 0.36, 0.0, 0.78);
+          vec3 envRefl    = mix(skyRefl, canopyRefl, treeMask);
 
-          float fresnel = clamp(0.04 + 0.34 * pow(1.0 - NdotV, 3.0), 0.0, 0.38);
+          // Sharp glassy ripple-edge sky glints (especially crisp over dark tree shadows!)
+          float crestGlint = smoothstep(0.38, 0.82, abs(slope.x) + abs(slope.y)) * (0.22 + 0.18 * (1.0 - shadow));
+          float fresnel = clamp(0.06 + 0.58 * pow(1.0 - NdotV, 3.2) + crestGlint * 0.45, 0.0, 0.74);
           waterCol = mix(waterCol, envRefl, fresnel);
 
-          // ---- 4. Silky, feathery Cozy Country flow streaks & soft frothy rapids ----
-          // Highly anisotropic coordinates (stretched ~9x along arcU vs crossM)
-          float warpY = crossM + (ng1.x - 0.5) * 0.75 + sin(arcU * 0.22 + tW * 0.8) * 0.35;
-          float streak1 = wFlowFbm(vec2(arcU * 0.26, warpY * 2.15), tW * (1.75 + rush * 0.85));
-          float streak2 = wFlowFbm(vec2(arcU * 0.52 + 11.3, warpY * 3.6 - 4.2), tW * (2.65 + rush * 1.15));
+          // ---- 4. Ultra-clean water in pools; lacy whitewater reserved for cascades & rapids ----
+          float warpY = crossM + (nA.x) * 0.65 + sin(arcU * 0.24 + tW * 0.9) * 0.32;
+          float streak1 = wFlowFbm(vec2(arcU * 0.30, warpY * 2.35), tW * (1.95 + rush * 0.95));
+          float streak2 = wFlowFbm(vec2(arcU * 0.64 + 11.3, warpY * 4.2 - 4.2), tW * (2.85 + rush * 1.20));
+          float bubbleMask = smoothstep(0.45, 0.85, nC.z * 0.5 + 0.5 + streak2 * 0.55);
 
-          // Delicate silky threads everywhere so the whole brook visibly flows
-          float silkyThreads = smoothstep(0.52, 0.84, streak1 * 0.58 + streak2 * 0.42)
-                             * (0.14 + 0.32 * vWNarrow + 0.25 * vWPlunge.x)
-                             * smoothstep(0.03, 0.18, depth);
+          // Calm pools stay pure crystal glass; subtle threads only in fast chutes
+          float silkyThreads = smoothstep(0.66, 0.92, streak1 * 0.55 + streak2 * 0.45)
+                             * (0.18 * vWNarrow + 0.22 * vWPlunge.x)
+                             * smoothstep(0.06, 0.28, depth);
 
-          // Soft feathery riffle & waterfall whitewater (no hard comic-cutout edges!)
-          float rapidMix = streak1 * 0.46 + streak2 * 0.54;
-          float cascadeFroth = vWCascade * smoothstep(0.24, 0.74, rapidMix + vWCascade * 0.30);
-          float plungeFroth  = vWPlunge.x * smoothstep(0.40, 0.80, rapidMix + 0.12 * sin(vWPlunge.y * 14.0 - tW * 4.0))
-                             * smoothstep(0.04, 0.20, depth);
+          float rapidMix = streak1 * 0.42 + streak2 * 0.58;
+          float cascadeFroth = vWCascade * smoothstep(0.36, 0.80, rapidMix + vWCascade * 0.22) * (0.62 + 0.38 * bubbleMask);
+          float plungeFroth  = vWPlunge.x * smoothstep(0.50, 0.86, rapidMix + 0.10 * sin(vWPlunge.y * 14.0 - tW * 4.2))
+                             * smoothstep(0.06, 0.24, depth);
 
-          // Gentle wispy bank froth only where moving water brushes the shore (no chalk line!)
-          float bankBrush = (1.0 - smoothstep(0.03, 0.26, depth)) * smoothstep(0.008, 0.035, depth);
-          float shoreWisps = bankBrush * smoothstep(0.48, 0.80, streak2) * (0.20 + 0.30 * rush);
+          float bankBrush = (1.0 - smoothstep(0.03, 0.22, depth)) * smoothstep(0.008, 0.04, depth);
+          float shoreWisps = bankBrush * smoothstep(0.62, 0.88, streak2) * (0.10 + 0.16 * rush);
 
-          float foamAlpha = clamp(silkyThreads + cascadeFroth * 0.92 + plungeFroth * 0.62 + shoreWisps, 0.0, 0.94);
+          float foamAlpha = clamp(silkyThreads + cascadeFroth * 0.72 + plungeFroth * 0.42 + shoreWisps, 0.0, 0.80);
 
-          // Warm cream sunlit froth & neutral misty sage-grey shaded froth (ZERO blue!)
-          vec3 foamShade = vec3(0.48, 0.52, 0.46);
-          vec3 foamSun   = vec3(0.95, 0.94, 0.87);
-          vec3 foamCol   = mix(foamShade, foamSun, clamp(shadow * (0.72 + 0.28 * streak2) + 0.15 * streak1, 0.0, 1.0));
+          vec3 foamShade = vec3(0.56, 0.62, 0.60);
+          vec3 foamSun   = vec3(0.98, 0.99, 0.97);
+          vec3 foamCol   = mix(foamShade, foamSun, clamp(shadow * (0.78 + 0.22 * streak2) + 0.15 * streak1, 0.0, 1.0));
 
-          // ---- 5. Smooth continuous sun glints (no grid floor() squares!) ----
+          // ---- 5. Crisp glassy specular ridges & HDR dancing sun sparkles ----
           vec3 H = normalize(uSunDir + V);
           float NdotH = max(dot(wNormal, H), 0.0);
-          float sunSheen = pow(NdotH, 36.0) * 0.28 * shadow * (1.0 - foamAlpha * 0.75);
-          float waveGlint = smoothstep(0.76, 0.93, ng1.x * 0.5 + ng2.x * 0.5)
-                          * pow(NdotH, 14.0) * 0.55 * shadow * (1.0 - foamAlpha * 0.8);
-          waterCol += vec3(0.96, 0.92, 0.74) * (sunSheen + waveGlint);
+          float NdotHSpark = max(dot(sparkNormal, H), 0.0);
+
+          float broadSheen = pow(NdotH, 42.0) * 0.55 * shadow;
+          float crispGlint = pow(NdotHSpark, 220.0) * 2.80 * shadow;
+          float microTwinkle = pow(max(dot(sparkNormal, normalize(V + normalize(uSunDir + vec3(0.0, 0.45, 0.0)))), 0.0), 96.0)
+                             * smoothstep(0.16, 0.52, abs(nC.x) + abs(nB.y)) * (0.22 + 1.05 * shadow);
+          // Crisp bright sky-white ripple ridges across dark tree-shadow water
+          vec3 Hsky = normalize(normalize(vec3(-uSunDir.x * 0.25, 1.0, -uSunDir.z * 0.25)) + V);
+          float skySpark = pow(max(dot(sparkNormal, Hsky), 0.0), 72.0) * (0.45 + 0.45 * (1.0 - shadow));
+
+          float sparkleSuppress = 1.0 - foamAlpha * 0.78;
+          vec3 glintColor = mix(vec3(1.0, 0.99, 0.96), uSunColor, 0.30);
+          waterCol += glintColor * (broadSheen + crispGlint + microTwinkle) * sparkleSuppress;
+          waterCol += vec3(0.90, 0.95, 0.94) * skySpark * sparkleSuppress;
 
           vec3 finalCol = mix(waterCol, foamCol, foamAlpha);
 
-          // ---- 6. High clarity so the gravel streambed shines through everywhere ----
+          // ---- 6. Crystal-clear glass transparency (front) vs Sparkling Underwater Ceiling (back) ----
           float edgeFeather = smoothstep(-0.005, 0.085, vWDepth);
-          float baseAlpha = mix(0.08, 0.38, smoothstep(0.04, 0.72, depth));
-          float finalAlpha = clamp(baseAlpha + fresnel * 0.45 + foamAlpha * 0.82 + sunSheen * 0.3, 0.0, 0.95) * edgeFeather;
+          bool isUnderwater = (!gl_FrontFacing) || (cameraPosition.y < vWPos.y - 0.01);
+          if (isUnderwater) {
+            // Note: on back faces, Three.js flips normals downward so reflectedLight.directDiffuse == 0
+            // (making wSunShadow == 0). We therefore compute underwater ceiling lighting independently!
 
-          gl_FragColor = vec4(finalCol, finalAlpha);
+            // 3-octave mipmap-free analytical liquid waves (stays razor-sharp at shallow grazing angles!)
+            vec3 uw1 = wNoiseGrad(vec2(arcU * 0.38 + tW * 1.35, crossM * 0.44 - tW * 0.25));
+            vec3 uw2 = wNoiseGrad(mat2(0.82, -0.57, 0.57, 0.82) * vec2(arcU * 0.95 + tW * 2.10, crossM * 1.05 + tW * 0.42));
+            vec3 uw3 = wNoiseGrad(mat2(0.60, 0.80, -0.80, 0.60) * vec2(arcU * 2.10 + tW * 2.95, crossM * 2.25 - tW * 0.60));
+
+            vec2 uSlope = uw1.yz * 0.58 + uw2.yz * 0.46 + uw3.yz * 0.28;
+            vec3 underN = normalize(vec3(
+              -(flowDir.x * uSlope.x + crossDir.x * uSlope.y),
+              -0.72,
+              -(flowDir.z * uSlope.x + crossDir.z * uSlope.y)
+            ));
+
+            // True water-to-air Snell's window (~48.6 deg, cos ~0.66) using real camera elevation -V.y
+            // so shallow grazing angles stay 100% in Total Internal Reflection (solid liquid mirror!)
+            float cosUp = clamp(-V.y, 0.0, 1.0);
+            float waveTilt = (uw1.x - 0.5) * 0.16 + (uw2.x - 0.5) * 0.10;
+            float snellWindow = smoothstep(0.58, 0.78, cosUp + waveTilt);
+            float snellRim = smoothstep(0.44, 0.62, cosUp + waveTilt) * (1.0 - smoothstep(0.64, 0.82, cosUp + waveTilt));
+
+            // High-contrast undulating liquid-mercury mirror (dark emerald-teal troughs vs bright silver-aqua crests)
+            vec3 Runder = reflect(-V, underN);
+            float facetBright = smoothstep(-0.28, 0.35, Runder.y);
+            float ribbon1 = pow(1.0 - abs(uw1.x * 2.0 - 1.0), 3.0);
+            float ribbon2 = pow(1.0 - abs(uw2.x * 2.0 - 1.0), 3.8);
+            float waveCrests = clamp(ribbon1 * 0.65 + ribbon2 * 0.78, 0.0, 1.0);
+
+            // Dancing Voronoi caustic web projected right across the underside of the water surface
+            float underCaust = wCaustics(vec2(arcU * 0.32, crossM * 0.36) + uSlope * 0.24, tW * 1.15);
+
+            vec3 tirDark   = vec3(0.025, 0.090, 0.082);
+            vec3 tirMid    = vec3(0.090, 0.215, 0.195);
+            vec3 tirSilver = vec3(0.28, 0.42, 0.39);
+            vec3 tirCol = mix(tirDark, tirMid, facetBright);
+            tirCol = mix(tirCol, tirSilver, smoothstep(0.28, 0.88, waveCrests * 0.85 + facetBright * 0.30));
+
+            // Inside Snell's window (looking steeply overhead): clean refracted sky without bloom washout
+            vec3 underSky = mix(vec3(0.24, 0.40, 0.38), vec3(0.50, 0.58, 0.55), smoothstep(0.60, 0.94, cosUp));
+            float sunThru = pow(max(dot(normalize(-V), normalize(uSunDir + vec3(uSlope.x * 0.35, 0.0, uSlope.y * 0.35))), 0.0), 12.0);
+            vec3 windowCol = mix(tirMid, underSky, 0.65) + uSunColor * sunThru * 0.65;
+
+            vec3 underCol = mix(tirCol, windowCol, snellWindow);
+
+            // Crisp localized wave-crest sparkles without broad white bloom glare
+            float sparkleCrest = pow(clamp(ribbon2 * (0.45 + 0.55 * uw3.x), 0.0, 1.0), 3.4);
+            vec3 sparkTint = mix(vec3(0.75, 0.86, 0.82), uSunColor, 0.38);
+            underCol += sparkTint * (underCaust * 0.22 + sparkleCrest * 0.48 + snellRim * (0.24 + 0.32 * ribbon1));
+
+            // Foam undersides visible as bright frothy curtains
+            underCol = mix(underCol, vec3(0.92, 0.97, 0.95), foamAlpha * 0.65);
+
+            // Solid undulating liquid mirror (0.86-0.97) in TIR; clear shimmering window (0.28-0.52) steeply overhead
+            float tirAlpha = mix(0.86, 0.97, clamp(waveCrests + underCaust * 0.4, 0.0, 1.0));
+            float winAlpha = mix(0.28, 0.54, clamp(waveCrests + underCaust * 0.4, 0.0, 1.0));
+            float underAlpha = clamp(mix(tirAlpha, winAlpha, snellWindow) + snellRim * 0.25 + foamAlpha * 0.35, 0.28, 0.98) * edgeFeather;
+            gl_FragColor = vec4(underCol, underAlpha);
+          } else {
+            float baseAlpha = mix(0.10, 0.36, depthFactor);
+            // Shaded water reflects more strongly like dark glass
+            baseAlpha = mix(baseAlpha + 0.16, baseAlpha, shadow);
+            float glintBoost = clamp((crispGlint + microTwinkle) * 0.35 + broadSheen * 0.32 + skySpark * 0.25, 0.0, 0.62);
+            float finalAlpha = clamp(baseAlpha + fresnel * 0.38 + foamAlpha * 0.72 + glintBoost, 0.0, 0.95) * edgeFeather;
+            gl_FragColor = vec4(finalCol, finalAlpha);
+          }
         }`
       );
   };
-  mat.customProgramCacheKey = () => 'cozy-clear-brook-water';
+  mat.customProgramCacheKey = () => 'crystal-sparkling-brook-v4';
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
@@ -995,7 +1172,8 @@ function buildWaterRibbon(uniforms) {
   return { mesh, uniforms };
 }
 
-// Soft, feathery white foam wakes wrapping emergent stones and trailing downstream.
+// Rippled dark waterline contact reflection + delicate lacy foam wakes wrapping
+// emergent stones so boulders look seated in liquid water.
 function buildWakeMesh(foamRings, uniforms) {
   const wakeGeo = new THREE.PlaneGeometry(1, 1, 1, 1);
   wakeGeo.rotateX(-Math.PI / 2);
@@ -1033,37 +1211,51 @@ function buildWakeMesh(foamRings, uniforms) {
       .replace(
         '#include <opaque_fragment>',
         `{
-          float x = vWakeUv.x - 0.28;
+          float x = vWakeUv.x - 0.30;
           float y = (vWakeUv.y - 0.5) * 2.0;
           float tW = mod(uTime, 3600.0) + vWakePhase;
 
-          float r = length(vec2(x * 1.2, y * 0.92));
-          float n1 = wFlowFbm(vec2(x * 3.2, y * 4.6), -tW * 2.4);
-          float n2 = wNoiseGrad(vec2(x * 6.5 - tW * 3.2, y * 5.8)).x;
+          float r = length(vec2(x * 1.25, y * 0.94));
+          float n1 = wFlowFbm(vec2(x * 3.4, y * 4.8), -tW * 2.5);
+          float n2 = wNoiseGrad(vec2(x * 7.2 - tW * 3.4, y * 6.4)).x;
 
-          // Soft feathery upstream cushion wrapping the boulder
-          float collar = smoothstep(0.14, 0.24, r) * (1.0 - smoothstep(0.28, 0.46, r))
-                       * smoothstep(0.32, -0.14, x) * (0.45 + 0.55 * n1);
+          // Dark rippled contact mirror reflection hugging the boulder base
+          float rippleWave = sin(r * 28.0 - tW * 4.8 + n1 * 4.5) * 0.5 + 0.5;
+          float contactMask = smoothstep(0.10, 0.20, r) * (1.0 - smoothstep(0.26, 0.48, r))
+                            * (0.55 + 0.45 * rippleWave);
 
-          // Silky downstream V-streaks fading naturally into the current
-          float down = smoothstep(-0.08, 0.14, x) * (1.0 - smoothstep(0.25, 0.72, x));
-          float armDist = abs(abs(y) - (0.22 + x * 0.55));
-          float arms = (1.0 - smoothstep(0.02, 0.24 + x * 0.18, armDist)) * down
-                     * smoothstep(0.32, 0.74, n1 * 0.6 + n2 * 0.5);
+          // Crisp concentric bright ripple glint right outside the contact shadow
+          float rippleRing = smoothstep(0.24, 0.30, r) * (1.0 - smoothstep(0.32, 0.44, r))
+                           * smoothstep(0.55, 0.88, rippleWave * 0.65 + n2 * 0.55);
+
+          // Lacy upstream foam cushion & feathery downstream V-wakes
+          float collar = smoothstep(0.16, 0.24, r) * (1.0 - smoothstep(0.28, 0.44, r))
+                       * smoothstep(0.26, -0.14, x) * smoothstep(0.34, 0.76, n1 * 0.65 + n2 * 0.45);
+
+          float down = smoothstep(-0.06, 0.14, x) * (1.0 - smoothstep(0.26, 0.72, x));
+          float armDist = abs(abs(y) - (0.22 + x * 0.54));
+          float arms = (1.0 - smoothstep(0.015, 0.20 + x * 0.16, armDist)) * down
+                     * smoothstep(0.38, 0.78, n1 * 0.55 + n2 * 0.55);
 
           float borderFade = smoothstep(0.0, 0.10, vWakeUv.x) * (1.0 - smoothstep(0.86, 1.0, vWakeUv.x))
                            * (1.0 - smoothstep(0.76, 0.98, abs(y)));
 
-          float foam = clamp((collar * 0.85 + arms * 0.72) * borderFade, 0.0, 1.0);
-          if (foam < 0.008) discard;
-
           float shadow = wSunShadow(reflectedLight);
-          vec3 col = mix(vec3(0.50, 0.54, 0.48), vec3(0.95, 0.94, 0.88), clamp(shadow * 0.85 + 0.15 * n1, 0.0, 1.0));
-          gl_FragColor = vec4(col, foam * 0.68);
+          float foam = clamp((collar * 0.75 + arms * 0.62 + rippleRing * 0.48) * borderFade, 0.0, 1.0);
+          float darkRing = contactMask * borderFade * (1.0 - foam * 0.85) * 0.46;
+
+          float totalAlpha = clamp(darkRing + foam * 0.62, 0.0, 0.85);
+          if (totalAlpha < 0.008) discard;
+
+          vec3 darkCol = vec3(0.032, 0.048, 0.042);
+          vec3 foamCol = mix(vec3(0.54, 0.57, 0.54), vec3(0.98, 0.98, 0.95), clamp(shadow * 0.85 + 0.15 * n1, 0.0, 1.0));
+          float foamRatio = clamp((foam * 0.62) / (totalAlpha + 1e-4), 0.0, 1.0);
+          vec3 col = mix(darkCol, foamCol, foamRatio);
+          gl_FragColor = vec4(col, totalAlpha);
         }`
       );
   };
-  wakeMat.customProgramCacheKey = () => 'cozy-feathery-wake';
+  wakeMat.customProgramCacheKey = () => 'crystal-boulder-wake-v2';
 
   const wakes = new THREE.InstancedMesh(wakeGeo, wakeMat, foamRings.length);
   wakes.receiveShadow = true;
@@ -1071,9 +1263,9 @@ function buildWakeMesh(foamRings, uniforms) {
 
   const dummy = new THREE.Object3D();
   foamRings.forEach((r, i) => {
-    dummy.position.set(r.x + r.dx * r.r * 0.52, r.y, r.z + r.dz * r.r * 0.52);
+    dummy.position.set(r.x + r.dx * r.r * 0.46, r.y, r.z + r.dz * r.r * 0.46);
     dummy.rotation.set(0, Math.atan2(-r.dz, r.dx), 0);
-    dummy.scale.set(r.r * 2.4, 1, r.r * 1.55);
+    dummy.scale.set(r.r * 2.45, 1, r.r * 1.65);
     dummy.updateMatrix();
     wakes.setMatrixAt(i, dummy.matrix);
     phaseArr[i] = r.phase;
@@ -1085,24 +1277,23 @@ function buildWakeMesh(foamRings, uniforms) {
   return wakes;
 }
 
-// Soft drifting water-vapor & spray mist hovering over waterfalls and fast
-// rocky riffles — a signature touch of Cozy Country's rushing brooks.
+// Light, airy water-vapor puffs hovering gently over waterfalls.
 function buildStreamMist(uniforms, lateral) {
   const puffs = [];
   for (const d of DROPS) {
     const tCenter = tOfArc(d.u - DROP_LEN * 0.25);
     const hw = halfWidthAt(tCenter);
     const wy = waterSurfaceAt(tCenter);
-    const count = Math.max(14, Math.round(hw * 1.65));
+    const count = Math.max(10, Math.round(hw * 1.15));
     for (let k = 0; k < count; k++) {
-      const lat = ((k + 0.5) / count - 0.5) * 2 * (hw * 0.85) + (Math.random() - 0.5) * 1.0;
-      const tt = THREE.MathUtils.clamp(tCenter + tSpan((Math.random() - 0.5) * 3.6), 0, 1);
+      const lat = ((k + 0.5) / count - 0.5) * 2 * (hw * 0.82) + (Math.random() - 0.5) * 1.0;
+      const tt = THREE.MathUtils.clamp(tCenter + tSpan((Math.random() - 0.5) * 3.2), 0, 1);
       const { x, z } = lateral(tt, lat);
       puffs.push({
         x,
-        y: wy + 0.38 + Math.random() * 0.50,
+        y: wy + 0.34 + Math.random() * 0.44,
         z,
-        s: 1.65 + Math.random() * 1.55,
+        s: 1.45 + Math.random() * 1.35,
         phase: Math.random() * 6.28,
       });
     }
@@ -1131,15 +1322,14 @@ function buildStreamMist(uniforms, lateral) {
        vMistUv = uv;
        vMistPhase = aMistPhase;
        {
-         // Camera-facing billboard with gentle rising/drifting motion
          float tW = mod(uTime, 3600.0);
-         float cycle = fract(tW * 0.22 + aMistPhase);
+         float cycle = fract(tW * 0.24 + aMistPhase);
          vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
          vec3 camU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
          mat3 im = mat3(instanceMatrix);
          float sc = max(length(im[0]), 1e-3);
          vec2 corner = (uv - 0.5) * (0.85 + 0.45 * cycle);
-         vec3 worldOff = camR * (corner.x * sc) + camU * (corner.y * sc * 0.72) + vec3(0.0, cycle * 0.55, 0.0);
+         vec3 worldOff = camR * (corner.x * sc) + camU * (corner.y * sc * 0.72) + vec3(0.0, cycle * 0.52, 0.0);
          transformed = transpose(im) * worldOff / (sc * sc);
        }`
     );
@@ -1154,22 +1344,22 @@ function buildStreamMist(uniforms, lateral) {
         '#include <opaque_fragment>',
         `{
           float tW = mod(uTime, 3600.0);
-          float cycle = fract(tW * 0.22 + vMistPhase);
+          float cycle = fract(tW * 0.24 + vMistPhase);
           float life = sin(cycle * 3.14159265);
 
           vec2 p = (vMistUv - 0.5) * 2.0;
           float r = length(p * vec2(0.9, 1.15));
           float wisp = wNoiseGrad(p * 1.8 + vec2(tW * 0.35 + vMistPhase * 3.1, -tW * 0.25)).x;
-          float puff = (1.0 - smoothstep(0.15, 0.92, r - (wisp - 0.5) * 0.35)) * life;
+          float puff = (1.0 - smoothstep(0.18, 0.90, r - (wisp - 0.5) * 0.35)) * life;
           if (puff < 0.006) discard;
 
           float shadow = wSunShadow(reflectedLight);
-          vec3 col = mix(vec3(0.58, 0.62, 0.56), vec3(0.96, 0.95, 0.89), 0.35 + 0.65 * shadow);
-          gl_FragColor = vec4(col, puff * 0.22);
+          vec3 col = mix(vec3(0.62, 0.72, 0.70), vec3(0.97, 0.99, 0.96), 0.40 + 0.60 * shadow);
+          gl_FragColor = vec4(col, puff * 0.14);
         }`
       );
   };
-  mat.customProgramCacheKey = () => 'cozy-brook-mist';
+  mat.customProgramCacheKey = () => 'crystal-brook-mist-v2';
 
   const mesh = new THREE.InstancedMesh(geo, mat, puffs.length);
   mesh.receiveShadow = true;
@@ -1189,4 +1379,83 @@ function buildStreamMist(uniforms, lateral) {
   mesh.instanceMatrix.needsUpdate = true;
   mesh.computeBoundingSphere();
   return mesh;
+}
+
+// Small golden & amber autumn leaves drifting smoothly downstream on the water surface,
+// giving an immediate visual cue of current speed and liveliness.
+function buildFloatingLeaves(lateral) {
+  const COUNT = perLength(70);
+  const shape = new THREE.Shape();
+  shape.moveTo(0, -0.5);
+  shape.quadraticCurveTo(0.42, -0.1, 0, 0.55);
+  shape.quadraticCurveTo(-0.42, -0.1, 0, -0.5);
+  const geo = new THREE.ShapeGeometry(shape, 5);
+  geo.rotateX(-Math.PI / 2);
+
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.72,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+  });
+  mat.userData.skipToon = true;
+
+  const mesh = new THREE.InstancedMesh(geo, mat, COUNT);
+  mesh.renderOrder = 4;
+  mesh.frustumCulled = false;
+
+  const leaves = [];
+  const col = new THREE.Color();
+  const palette = [0xf5c842, 0xf0a830, 0xe88b28, 0xf7d860, 0xd96b27];
+
+  for (let i = 0; i < COUNT; i++) {
+    leaves.push({
+      t: Math.random(),
+      latRatio: (Math.random() * 2 - 1) * 0.78,
+      speed: 1.55 + Math.random() * 1.15, // metres/sec downstream
+      scale: 0.24 + Math.random() * 0.22,
+      spin: (Math.random() - 0.5) * 1.4,
+      yaw: Math.random() * Math.PI * 2,
+      phase: Math.random() * Math.PI * 2,
+      wobbleAmp: 0.35 + Math.random() * 0.55,
+    });
+    col.setHex(palette[i % palette.length]);
+    mesh.setColorAt(i, col);
+  }
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+
+  const dummy = new THREE.Object3D();
+
+  function update(dt, elapsed) {
+    for (let i = 0; i < COUNT; i++) {
+      const lf = leaves[i];
+      const rushBoost = 1.0 + narrownessAt(lf.t) * 0.8 + cascadeAt(lf.t) * 1.6;
+      lf.t -= (lf.speed * rushBoost * dt) / STREAM_LENGTH;
+      if (lf.t < 0.005) {
+        lf.t += 0.99;
+      }
+      lf.yaw += lf.spin * dt;
+      const hw = halfWidthAt(lf.t);
+      const lat = lf.latRatio * (hw - 0.8) + Math.sin(elapsed * 0.9 + lf.phase) * lf.wobbleAmp;
+      const { x, z } = lateral(lf.t, lat);
+      const y = waterSurfaceAt(lf.t) + 0.022 + Math.sin(elapsed * 3.4 + lf.phase) * 0.012;
+
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(
+        Math.sin(elapsed * 2.6 + lf.phase) * 0.14,
+        lf.yaw,
+        Math.cos(elapsed * 2.2 + lf.phase) * 0.14
+      );
+      dummy.scale.setScalar(lf.scale);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  // Initialize first frame
+  update(0, 0);
+  mesh.computeBoundingSphere();
+
+  return { mesh, update };
 }
