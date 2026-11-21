@@ -254,6 +254,7 @@ function animate() {
     shadowDirty = false;
   }
 
+  stream.captureRefraction(renderer, scene, camera);
   composer.render();
   requestAnimationFrame(animate);
 }

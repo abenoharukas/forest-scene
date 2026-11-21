@@ -159,6 +159,9 @@ export function createStream() {
       uSunColor: { value: DEFAULT_SUN_COL.clone() },
       uSkyColor: { value: DEFAULT_SKY_COL.clone() },
       uNormalMap: { value: normalMap },
+      uSceneTex: { value: null },
+      uResolution: { value: new THREE.Vector2(1280, 720) },
+      uHasRefraction: { value: 0.0 },
     };
 
     // Real terrain (ground.js) is the single unified riverbed — no floating fake bed sheet!
@@ -414,19 +417,63 @@ export function createStream() {
     group.add(buildSubmergedPebbles(buildSculptedRockGeo(3, 2), rockTex, uniforms, lateral));
 
     // ---- 6. Rippled waterline contact shadows & lacy wakes around emergent boulders ----
-    if (foamRings.length) {
-      group.add(buildWakeMesh(foamRings, uniforms));
-    }
+    const wakes = foamRings.length ? buildWakeMesh(foamRings, uniforms) : null;
+    if (wakes) group.add(wakes);
 
     // ---- 7. Subtle spray mist over waterfalls ----
-    group.add(buildStreamMist(uniforms, lateral));
+    const mist = buildStreamMist(uniforms, lateral);
+    group.add(mist);
 
     // ---- 8. Drifting golden autumn leaves riding the current ----
     const leaves = buildFloatingLeaves(lateral);
     group.add(leaves.mesh);
 
+    // Offscreen HalfFloat render target for true real-time screen-space optical refraction
+    const REFRACT_SCALE = 0.75;
+    let refractRT = null;
+    const bufSize = new THREE.Vector2();
+
+    function captureRefraction(renderer, scene, camera) {
+      renderer.getDrawingBufferSize(bufSize);
+      const bw = Math.max(1, Math.round(bufSize.x));
+      const bh = Math.max(1, Math.round(bufSize.y));
+      const rw = Math.max(2, Math.round(bw * REFRACT_SCALE));
+      const rh = Math.max(2, Math.round(bh * REFRACT_SCALE));
+      if (!refractRT) {
+        refractRT = new THREE.WebGLRenderTarget(rw, rh, {
+          type: THREE.HalfFloatType,
+          minFilter: THREE.LinearFilter,
+          magFilter: THREE.LinearFilter,
+          depthBuffer: true,
+        });
+      } else if (refractRT.width !== rw || refractRT.height !== rh) {
+        refractRT.setSize(rw, rh);
+      }
+
+      const prevTarget = renderer.getRenderTarget();
+      water.mesh.visible = false;
+      if (wakes) wakes.visible = false;
+      mist.visible = false;
+      leaves.mesh.visible = false;
+
+      renderer.setRenderTarget(refractRT);
+      renderer.clear();
+      renderer.render(scene, camera);
+      renderer.setRenderTarget(prevTarget);
+
+      water.mesh.visible = true;
+      if (wakes) wakes.visible = true;
+      mist.visible = true;
+      leaves.mesh.visible = true;
+
+      uniforms.uSceneTex.value = refractRT.texture;
+      uniforms.uResolution.value.set(bw, bh);
+      uniforms.uHasRefraction.value = 1.0;
+    }
+
     return {
       group,
+      captureRefraction,
       update(dt, world) {
         uniforms.uTime.value += dt;
         if (world) {
@@ -913,6 +960,9 @@ function buildWaterRibbon(uniforms) {
     shader.uniforms.uSunColor = uniforms.uSunColor;
     shader.uniforms.uSkyColor = uniforms.uSkyColor;
     shader.uniforms.uNormalMap = uniforms.uNormalMap;
+    shader.uniforms.uSceneTex = uniforms.uSceneTex;
+    shader.uniforms.uResolution = uniforms.uResolution;
+    shader.uniforms.uHasRefraction = uniforms.uHasRefraction;
 
     shader.vertexShader = `
       attribute vec2 aWUv;
@@ -968,6 +1018,9 @@ function buildWaterRibbon(uniforms) {
       uniform vec3 uSunColor;
       uniform vec3 uSkyColor;
       uniform sampler2D uNormalMap;
+      uniform sampler2D uSceneTex;
+      uniform vec2 uResolution;
+      uniform float uHasRefraction;
 
       varying vec3 vWPos;
       varying vec3 vWGeomNrm;
@@ -1154,17 +1207,50 @@ function buildWaterRibbon(uniforms) {
             float underAlpha = clamp(mix(tirAlpha, winAlpha, snellWindow) + snellRim * 0.25 + foamAlpha * 0.35, 0.28, 0.98) * edgeFeather;
             gl_FragColor = vec4(underCol, underAlpha);
           } else {
-            float baseAlpha = mix(0.10, 0.36, depthFactor);
-            // Shaded water reflects more strongly like dark glass
-            baseAlpha = mix(baseAlpha + 0.16, baseAlpha, shadow);
-            float glintBoost = clamp((crispGlint + microTwinkle) * 0.35 + broadSheen * 0.32 + skySpark * 0.25, 0.0, 0.62);
-            float finalAlpha = clamp(baseAlpha + fresnel * 0.38 + foamAlpha * 0.72 + glintBoost, 0.0, 0.95) * edgeFeather;
-            gl_FragColor = vec4(finalCol, finalAlpha);
+            if (uHasRefraction > 0.5) {
+              // True real-time screen-space optical refraction of the entire underwater scene!
+              vec2 screenUv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
+              float shoreDamp = smoothstep(0.0, 0.26, depth);
+              vec2 refractOff = slope * (0.015 + 0.022 * clamp(depth * 0.55, 0.0, 1.0)) * shoreDamp;
+              // Subtle physical dispersion across glossy wave facets
+              vec2 uvR = clamp(screenUv + refractOff * 1.07, vec2(0.002), vec2(0.998));
+              vec2 uvG = clamp(screenUv + refractOff,        vec2(0.002), vec2(0.998));
+              vec2 uvB = clamp(screenUv + refractOff * 0.93, vec2(0.002), vec2(0.998));
+              vec3 refracted = vec3(
+                texture2D(uSceneTex, uvR).r,
+                texture2D(uSceneTex, uvG).g,
+                texture2D(uSceneTex, uvB).b
+              );
+
+              // Beer-Lambert crystal sea-glass transmission (red absorbs slightly faster -> luminous pale celadon in sun!)
+              vec3 transmit = exp(-depth * vec3(0.46, 0.18, 0.23));
+              vec3 bodyCol = refracted * mix(vec3(0.84, 0.96, 0.92), transmit, clamp(depth * 0.55, 0.0, 1.0));
+
+              // Luminous pale sea-glass in-scatter in sunlit water vs crisp dark pine-glass in tree shadow
+              vec3 scatterCol = mix(vec3(0.022, 0.068, 0.064), vec3(0.26, 0.48, 0.43), shadow);
+              float scatterAmt = clamp(1.0 - exp(-depth * 0.26), 0.0, 0.44);
+              bodyCol = mix(bodyCol, scatterCol, scatterAmt);
+
+              // Crisp 3D glassy ripple relief + Fresnel sky/canopy reflection + dancing HDR sparkles
+              bodyCol *= mix(0.84, 1.14, smoothstep(0.32, 0.95, rippleRelief));
+              vec3 surfaceCol = mix(bodyCol, envRefl, fresnel * (0.58 + 0.24 * (1.0 - shadow)));
+              surfaceCol += glintColor * (broadSheen * 0.85 + crispGlint + microTwinkle) * sparkleSuppress;
+              surfaceCol += vec3(0.86, 0.94, 0.92) * skySpark * 0.85 * sparkleSuppress;
+              surfaceCol = mix(surfaceCol, foamCol, foamAlpha);
+
+              gl_FragColor = vec4(surfaceCol, edgeFeather);
+            } else {
+              float baseAlpha = mix(0.10, 0.36, depthFactor);
+              baseAlpha = mix(baseAlpha + 0.16, baseAlpha, shadow);
+              float glintBoost = clamp((crispGlint + microTwinkle) * 0.35 + broadSheen * 0.32 + skySpark * 0.25, 0.0, 0.62);
+              float finalAlpha = clamp(baseAlpha + fresnel * 0.38 + foamAlpha * 0.72 + glintBoost, 0.0, 0.95) * edgeFeather;
+              gl_FragColor = vec4(finalCol, finalAlpha);
+            }
           }
         }`
       );
   };
-  mat.customProgramCacheKey = () => 'crystal-sparkling-brook-v4';
+  mat.customProgramCacheKey = () => 'crystal-refract-brook-v5';
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
