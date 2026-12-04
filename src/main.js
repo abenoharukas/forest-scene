@@ -66,7 +66,7 @@ streaming.register(ground.layer);
 const grass = createGrass(scene, { radius: RADIUS.grass });
 streaming.register(grass.layer);
 
-const trees = createTrees(scene);
+const trees = createTrees(scene, forestBake);
 streaming.register({ ...trees.layers[0], radius: RADIUS.treesNear });
 streaming.register({ ...trees.layers[1], radius: RADIUS.treesFar, size: 350 });
 
@@ -177,12 +177,21 @@ viewBtns.forEach((btn) => {
   });
 });
 
-const atmoBtns = document.querySelectorAll('[data-atmo]');
-atmoBtns.forEach((btn) => {
+const seasonBtns = document.querySelectorAll('[data-season]');
+seasonBtns.forEach((btn) => {
   btn.addEventListener('click', () => {
-    atmoBtns.forEach((b) => b.classList.remove('is-active'));
+    seasonBtns.forEach((b) => b.classList.remove('is-active'));
     btn.classList.add('is-active');
-    world.setAtmosphere(btn.dataset.atmo);
+    world.setSeason(btn.dataset.season);
+  });
+});
+
+const lightBtns = document.querySelectorAll('[data-light]');
+lightBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    lightBtns.forEach((b) => b.classList.remove('is-active'));
+    btn.classList.add('is-active');
+    world.setLightMood(btn.dataset.light);
   });
 });
 
@@ -251,7 +260,7 @@ function animate() {
   world.followSky(camera);
   ground.update(dt);
   stream.update(dt, world);
-  garden.update(t, world.getLanternGlow());
+  garden.update(t, world.getLanternGlow(), forestBake.uniforms.uSeason.value);
   particles.update(dt, t);
   controls.update();
   grass.update(camera);

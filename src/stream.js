@@ -495,10 +495,11 @@ export function createStream(forestBake = null) {
             uniforms.uSkyColor.value.copy(world.PALETTE.skyMid);
           }
         }
-        const wMix = forestBake ? forestBake.uniforms.uWinterMix.value : 0.0;
-        leaves.mesh.visible = wMix < 0.6;
+        const sVec = forestBake ? forestBake.uniforms.uSeason.value : null;
+        const floatAmt = sVec ? (sVec.x * 0.95 + sVec.y * 0.22 + sVec.z * 1.0) : 0.0;
+        leaves.mesh.visible = floatAmt > 0.06;
         if (leaves.mesh.visible) {
-          leaves.update(dt, uniforms.uTime.value);
+          leaves.update(dt, uniforms.uTime.value, sVec, floatAmt);
         }
       },
     };
@@ -998,11 +999,11 @@ function buildWaterRibbon(uniforms, hasForestBake) {
           vec3 V = normalize(cameraPosition - vWPos);
           float NdotV = clamp(dot(wNormal, V), 0.0, 1.0);
 
-          ${hasForestBake ? 'float wMixW = uWinterMix;' : 'float wMixW = 0.0;'}
+          ${hasForestBake ? 'vec4 wSeas = uSeason; float wMixW = uSeason.w;' : 'vec4 wSeas = vec4(0.0, 0.0, 0.0, 1.0); float wMixW = 1.0;'}
           vec3 sunTint = mix(vec3(1.0), uSunColor, 0.22);
-          vec3 cSunShallow = mix(vec3(0.52, 0.76, 0.76), vec3(0.48, 0.66, 0.92), wMixW) * sunTint;
-          vec3 cSunDeep    = mix(vec3(0.30, 0.58, 0.62), vec3(0.24, 0.42, 0.74), wMixW) * sunTint;
-          vec3 cShadeDeep  = mix(vec3(0.075, 0.165, 0.310), vec3(0.095, 0.195, 0.440), wMixW);
+          vec3 cSunShallow = (vec3(0.58, 0.80, 0.78) * wSeas.x + vec3(0.48, 0.76, 0.72) * wSeas.y + vec3(0.48, 0.70, 0.76) * wSeas.z + vec3(0.48, 0.66, 0.92) * wSeas.w) * sunTint;
+          vec3 cSunDeep    = (vec3(0.34, 0.62, 0.64) * wSeas.x + vec3(0.26, 0.56, 0.58) * wSeas.y + vec3(0.26, 0.50, 0.64) * wSeas.z + vec3(0.24, 0.42, 0.74) * wSeas.w) * sunTint;
+          vec3 cShadeDeep  = vec3(0.085, 0.185, 0.320) * wSeas.x + vec3(0.065, 0.155, 0.285) * wSeas.y + vec3(0.080, 0.155, 0.330) * wSeas.z + vec3(0.095, 0.195, 0.440) * wSeas.w;
           float depthFactor = 1.0 - exp(-depth * 0.58);
           vec3 sunlitCol = mix(cSunShallow, cSunDeep, depthFactor);
           vec3 waterCol  = mix(cShadeDeep, sunlitCol, shadow);
@@ -1384,7 +1385,10 @@ function buildFloatingLeaves(lateral) {
 
   const leaves = [];
   const col = new THREE.Color();
-  const palette = [0xe8b838, 0xdf9928, 0xd47d22, 0xefd058, 0xc86122];
+  const sprCols = [new THREE.Color(0xf9d2de), new THREE.Color(0xf4b2c6), new THREE.Color(0xfce4ec), new THREE.Color(0xef9eb6), new THREE.Color(0xf7c4d4)];
+  const sumCols = [new THREE.Color(0x76a852), new THREE.Color(0x649646), new THREE.Color(0x88b860), new THREE.Color(0x5c8c44), new THREE.Color(0x7eae58)];
+  const autCols = [new THREE.Color(0xe8b838), new THREE.Color(0xdf9928), new THREE.Color(0xd45d28), new THREE.Color(0xefd058), new THREE.Color(0xc84e24)];
+  let lastSig = '';
 
   for (let i = 0; i < COUNT; i++) {
     leaves.push({
@@ -1397,14 +1401,33 @@ function buildFloatingLeaves(lateral) {
       phase: Math.random() * Math.PI * 2,
       wobbleAmp: 0.35 + Math.random() * 0.55,
     });
-    col.setHex(palette[i % palette.length]);
-    mesh.setColorAt(i, col);
+    mesh.setColorAt(i, autCols[i % autCols.length]);
   }
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
 
   const dummy = new THREE.Object3D();
 
-  function update(dt, elapsed) {
+  function update(dt, elapsed, sVec = null, floatAmt = 1.0) {
+    if (sVec) {
+      const sig = `${sVec.x.toFixed(2)},${sVec.y.toFixed(2)},${sVec.z.toFixed(2)}`;
+      if (sig !== lastSig) {
+        lastSig = sig;
+        const wTot = Math.max(1e-3, sVec.x + sVec.y + sVec.z);
+        const wx = sVec.x / wTot, wy = sVec.y / wTot, wz = sVec.z / wTot;
+        for (let i = 0; i < COUNT; i++) {
+          const k = i % 5;
+          col.setRGB(
+            sprCols[k].r * wx + sumCols[k].r * wy + autCols[k].r * wz,
+            sprCols[k].g * wx + sumCols[k].g * wy + autCols[k].g * wz,
+            sprCols[k].b * wx + sumCols[k].b * wy + autCols[k].b * wz
+          );
+          mesh.setColorAt(i, col);
+        }
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      }
+    }
+
+    const scMul = Math.min(1.0, floatAmt * 1.15);
     for (let i = 0; i < COUNT; i++) {
       const lf = leaves[i];
       const rushBoost = 1.0 + narrownessAt(lf.t) * 0.8 + cascadeAt(lf.t) * 1.6;
@@ -1422,7 +1445,7 @@ function buildFloatingLeaves(lateral) {
         lf.yaw,
         Math.cos(elapsed * 2.2 + lf.phase) * 0.14
       );
-      dummy.scale.setScalar(lf.scale);
+      dummy.scale.setScalar(lf.scale * scMul);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
     }

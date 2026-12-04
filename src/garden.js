@@ -372,8 +372,9 @@ export function createGarden(scene) {
         pad.receiveShadow = true;
         padGroup.add(pad);
 
+        let flower = null;
         if (i % 2 === 0) {
-          const flower = new THREE.Group();
+          flower = new THREE.Group();
           flower.position.y = 0.04;
           for (let p = 0; p < 8; p++) {
             const ang = (p / 8) * Math.PI * 2;
@@ -387,7 +388,7 @@ export function createGarden(scene) {
         }
 
         group.add(padGroup);
-        lilyPads.push({ mesh: padGroup, baseY, phase: Math.random() * Math.PI * 2 });
+        lilyPads.push({ mesh: padGroup, flower, baseScale: sc, baseY, phase: Math.random() * Math.PI * 2 });
       }
     }
   }
@@ -396,14 +397,28 @@ export function createGarden(scene) {
 
   return {
     group,
-    update(t, lanternGlow = 0.85) {
+    update(t, lanternGlow = 0.85, season = null) {
       coreMat.emissiveIntensity = lanternGlow;
       for (const pt of lanternLights) {
         pt.intensity = lanternGlow * 0.95;
       }
+      const sSpr = season ? season.x : 0;
+      const sSum = season ? season.y : 0;
+      const sAut = season ? season.z : 0;
+      const sWin = season ? season.w : 1;
+      const padVisScale = 0.92 * sSpr + 1.0 * sSum + 0.78 * sAut + 0.0 * sWin;
+      const bloomScale = THREE.MathUtils.clamp(sSpr * 0.95 + sSum * 1.0, 0, 1);
+
       for (const lp of lilyPads) {
+        lp.mesh.visible = padVisScale > 0.04;
+        if (!lp.mesh.visible) continue;
+        lp.mesh.scale.setScalar(lp.baseScale * padVisScale);
         lp.mesh.position.y = lp.baseY + Math.sin(t * 1.6 + lp.phase) * 0.014;
         lp.mesh.rotation.z = Math.sin(t * 1.2 + lp.phase) * 0.022;
+        if (lp.flower) {
+          lp.flower.visible = bloomScale > 0.05;
+          if (lp.flower.visible) lp.flower.scale.setScalar(bloomScale);
+        }
       }
     },
   };

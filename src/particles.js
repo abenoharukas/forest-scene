@@ -3,15 +3,12 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLSL_FOREST_BAKE_PARS } from './forestBake.js';
 
 // ============================================================================
-// Watercolor Gouache Snow / Pollen Specks & Feathered Woodland Birds
+// Four-Season Gouache Particle Field & 155-Feather Woodland Birds
 // (`src/particles.js`)
-//   1. Dual-Mode Gouache Particle Field (`N = 1,250`):
-//      - Warm sunlit gouache pollen motes drifting in canopy shafts by default;
-//      - Transitions smoothly (`uWinterMix -> 1.0`) into crisp opaque white
-//        falling gouache snow specks of varied brush sizes (`2.5px..11px`),
-//        directly matching `@madebywild`'s winter canvas!
-//   2. 155-Feather Articulated Woodland Birds: shift from tawny woodland owl
-//      washes to snowy-owl slate/white watercolor tones in Winter mode.
+//   - Spring (`uSeason.x`): Fluttering blush-pink & ivory Sakura cherry petals!
+//   - Summer (`uSeason.y`): Sunlit golden pollen / dapple motes in air shafts!
+//   - Autumn (`uSeason.z`): Swirling gamboge-gold & vermilion-sienna leaves!
+//   - Winter (`uSeason.w`): Crisp white opaque gouache snow specks (`@madebywild`)!
 // ============================================================================
 
 export function createParticles(scene, camera, forestBake = null) {
@@ -30,8 +27,7 @@ export function createParticles(scene, camera, forestBake = null) {
     vel[i * 3 + 1] = (Math.random() - 0.5) * 0.12 + 0.04;
     vel[i * 3 + 2] = (Math.random() - 0.5) * 0.30;
     seedPhase[i] = Math.random() * Math.PI * 2;
-    // Varied gouache speck sizes (small background specks + occasional bold foreground flakes!)
-    speckScale[i] = 0.48 + Math.pow(Math.random(), 2.2) * 1.45;
+    speckScale[i] = 0.48 + Math.pow(Math.random(), 2.1) * 1.45;
   }
 
   const dustGeo = new THREE.BufferGeometry();
@@ -56,7 +52,8 @@ export function createParticles(scene, camera, forestBake = null) {
       uniform float uMoteTime;
       varying float vTwinkle;
       varying float vSunLit;
-      varying float vWinter;
+      varying float vPhase;
+      varying vec4 vSeason;
       ${forestBake ? GLSL_FOREST_BAKE_PARS : ''}
 
       void main() {
@@ -64,42 +61,66 @@ export function createParticles(scene, camera, forestBake = null) {
         vec4 mvPosition = viewMatrix * wp;
         float dist = max(1.0, -mvPosition.z);
 
-        ${forestBake ? 'float wMix = uWinterMix;' : 'float wMix = 0.0;'}
-        vWinter = wMix;
+        ${forestBake ? 'vec4 sW = uSeason;' : 'vec4 sW = vec4(0.0, 0.0, 0.0, 1.0);'}
+        vSeason = sW;
+        vPhase = aMotePhase;
 
         float shimmer = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(uMoteTime * 2.1 + aMotePhase * 3.0), 1.6);
-        vTwinkle = mix(shimmer, 0.88 + 0.12 * sin(uMoteTime * 1.6 + aMotePhase), wMix);
+        float solidFade = 0.86 + 0.14 * sin(uMoteTime * 1.8 + aMotePhase * 2.0);
+        vTwinkle = mix(shimmer, solidFade, clamp(sW.x + sW.z + sW.w, 0.0, 1.0));
 
         ${forestBake ? /* glsl */ `
           vec3 domM = sampleForestDeepSun(wp.xyz);
-          vSunLit = mix(0.14, 1.0, domM.x);
-        ` : 'vSunLit = 0.80;'}
+          vSunLit = mix(0.20, 1.0, domM.x);
+        ` : 'vSunLit = 0.85;'}
 
-        float maxRange = mix(42.0, 56.0, wMix);
+        float maxRange = 42.0 * sW.y + 54.0 * (sW.x + sW.z) + 56.0 * sW.w;
         float nearFade = smoothstep(1.2, 4.2, dist) * (1.0 - smoothstep(maxRange * 0.68, maxRange, dist));
         vTwinkle *= nearFade;
 
-        float basePx = mix(78.0, 128.0, wMix) * aSpeckScale;
-        gl_PointSize = clamp(basePx / dist, 1.8, mix(7.5, 12.5, wMix));
+        float basePx = (142.0 * sW.x + 76.0 * sW.y + 154.0 * sW.z + 128.0 * sW.w) * aSpeckScale;
+        float maxPx = 13.0 * sW.x + 7.5 * sW.y + 14.0 * sW.z + 12.5 * sW.w;
+        gl_PointSize = clamp(basePx / dist, 1.8, maxPx);
         gl_Position = projectionMatrix * mvPosition;
       }
     `,
     fragmentShader: /* glsl */ `
       uniform sampler2D uDotMap;
+      uniform float uMoteTime;
       varying float vTwinkle;
       varying float vSunLit;
-      varying float vWinter;
+      varying float vPhase;
+      varying vec4 vSeason;
+
       void main() {
         vec4 tex = texture2D(uDotMap, gl_PointCoord);
-        float summerAlpha = tex.a * vTwinkle * vSunLit * 0.46;
-        // Crisp opaque white gouache snow specks in Winter (matching @madebywild)!
-        float winterAlpha = smoothstep(0.18, 0.62, tex.a) * vTwinkle * 0.94;
-        float a = mix(summerAlpha, winterAlpha, vWinter);
+
+        // Tumbling petal / leaf silhouette for Spring Sakura & Autumn Leaves
+        vec2 p = (gl_PointCoord - 0.5) * 2.0;
+        float ang = uMoteTime * 1.5 + vPhase * 2.3;
+        float ca = cos(ang), sa = sin(ang);
+        vec2 pr = vec2(p.x * ca - p.y * sa, p.x * sa + p.y * ca);
+        float tilt = 0.55 + 0.45 * abs(sin(uMoteTime * 2.2 + vPhase));
+        float ovalR = length(vec2(pr.x, pr.y / max(0.32, tilt)) * vec2(0.95, 1.38));
+        float petalMask = 1.0 - smoothstep(0.52, 0.92, ovalR);
+
+        float sprAlpha = petalMask * vTwinkle * 0.88 * (0.65 + 0.35 * vSunLit);
+        float sumAlpha = tex.a * vTwinkle * vSunLit * 0.46;
+        float autAlpha = petalMask * vTwinkle * 0.90 * (0.60 + 0.40 * vSunLit);
+        float winAlpha = smoothstep(0.18, 0.62, tex.a) * vTwinkle * 0.94;
+
+        float a = sprAlpha * vSeason.x + sumAlpha * vSeason.y + autAlpha * vSeason.z + winAlpha * vSeason.w;
         if (a < 0.008) discard;
 
-        vec3 pollenCol = vec3(1.0, 0.95, 0.80);
-        vec3 snowCol = vec3(0.985, 0.985, 0.972);
-        gl_FragColor = vec4(mix(pollenCol, snowCol, vWinter), a);
+        float toneVar = 0.5 + 0.5 * sin(vPhase * 5.1);
+        // ACES-calibrated luminous gouache pigments
+        vec3 sprCol = mix(vec3(1.24, 0.86, 0.92), vec3(1.14, 0.56, 0.70), toneVar);
+        vec3 sumCol = vec3(1.16, 1.04, 0.72);
+        vec3 autCol = mix(vec3(1.18, 0.70, 0.14), vec3(0.98, 0.25, 0.10), toneVar);
+        vec3 winCol = vec3(1.24, 1.22, 1.16);
+
+        vec3 col = sprCol * vSeason.x + sumCol * vSeason.y + autCol * vSeason.z + winCol * vSeason.w;
+        gl_FragColor = vec4(col, a);
       }
     `,
   });
@@ -159,14 +180,22 @@ export function createParticles(scene, camera, forestBake = null) {
         });
       }
 
-      const wMix = forestBake ? forestBake.uniforms.uWinterMix.value : 0.0;
+      const sW = forestBake ? forestBake.uniforms.uSeason.value : { x: 0, y: 0, z: 0, w: 1 };
       const arr = dustGeo.attributes.position.array;
       for (let i = 0; i < N; i++) {
-        const swirl = 0.008 + wMix * 0.022;
-        const fallVy = THREE.MathUtils.lerp(vel[i * 3 + 1], -1.85 - speckScale[i] * 0.85, wMix);
-        arr[i * 3] += (vel[i * 3] + wMix * 0.42) * dt + Math.sin(t * 0.85 + i) * swirl;
-        arr[i * 3 + 1] += fallVy * dt;
-        arr[i * 3 + 2] += vel[i * 3 + 2] * dt + Math.cos(t * 0.72 + i) * swirl;
+        const sc = speckScale[i];
+        const vySpr = -0.82 - sc * 0.35;
+        const vySum = vel[i * 3 + 1];
+        const vyAut = -1.25 - sc * 0.52;
+        const vyWin = -1.85 - sc * 0.85;
+        const vy = vySpr * sW.x + vySum * sW.y + vyAut * sW.z + vyWin * sW.w;
+
+        const windX = 0.55 * sW.x + 0.0 * sW.y + 0.92 * sW.z + 0.42 * sW.w;
+        const swirl = 0.026 * sW.x + 0.008 * sW.y + 0.032 * sW.z + 0.022 * sW.w;
+
+        arr[i * 3] += (vel[i * 3] + windX) * dt + Math.sin(t * 1.1 + i) * swirl;
+        arr[i * 3 + 1] += vy * dt;
+        arr[i * 3 + 2] += vel[i * 3 + 2] * dt + Math.cos(t * 0.9 + i) * swirl;
 
         if (arr[i * 3 + 1] > box.cy + box.y) {
           arr[i * 3 + 1] = box.cy;
@@ -209,7 +238,6 @@ export function createParticles(scene, camera, forestBake = null) {
   };
 }
 
-// Organic slightly irregular hand-dabbed gouache dot sprite
 function gouacheSpeckTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
@@ -530,11 +558,10 @@ function createFeatheredBirdMaterial(birdUniforms, hasForestBake, idx) {
             float sunVis = domB.x;
             float ndl = clamp(dot(N, uSunBakeDir) * 0.5 + 0.5, 0.0, 1.0);
 
-            // Snowy-owl slate/white plumage in Winter mode!
             vec3 basePlumage = mix(
               diffuseColor.rgb * barShade,
               mix(vec3(0.28, 0.40, 0.65), vec3(0.96, 0.96, 0.94), 0.55 + 0.45 * bars),
-              uWinterMix
+              uSeason.w
             );
 
             vec3 litCol = basePlumage * mix(
@@ -544,7 +571,7 @@ function createFeatheredBirdMaterial(birdUniforms, hasForestBake, idx) {
             );
 
             float backSun = pow(clamp(dot(V, -uSunBakeDir), 0.0, 1.0), 1.8);
-            vec3 goldGlow = mix(vec3(1.15, 0.82, 0.34), vec3(0.75, 0.86, 1.05), uWinterMix)
+            vec3 goldGlow = mix(vec3(1.15, 0.82, 0.34), vec3(0.75, 0.86, 1.05), uSeason.w)
                           * transAmt * (0.35 + 0.65 * bars)
                           * (0.28 + 0.80 * backSun) * (0.25 + 0.75 * sunVis);
             litCol += goldGlow * 0.72;
@@ -558,6 +585,6 @@ function createFeatheredBirdMaterial(birdUniforms, hasForestBake, idx) {
       );
   };
 
-  mat.customProgramCacheKey = () => `wc-feathered-owl-v3-${hasForestBake ? 'fb' : '0'}-${idx === 0 ? 'h' : 'f'}`;
+  mat.customProgramCacheKey = () => `wc-feathered-owl-v4-${hasForestBake ? 'fb' : '0'}-${idx === 0 ? 'h' : 'f'}`;
   return mat;
 }

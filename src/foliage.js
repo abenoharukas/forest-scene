@@ -372,9 +372,11 @@ export function createFoliage(scene) {
   })();
 
   const sections = [garden, spikes, meadow, bushes];
+  const allMaterials = sections.flatMap((s) => s.materials);
+  for (const m of allMaterials) m.userData.isFoliage = true;
 
   return {
-    materials: sections.flatMap((s) => s.materials),
+    materials: allMaterials,
     layer: {
       id: 'foliage',
       build(cell) {

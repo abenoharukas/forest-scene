@@ -297,6 +297,7 @@ export const GLSL_FOREST_BAKE_PARS = /* glsl */ `
   uniform float uAtmoShaftStrength;
   uniform float uAtmoTime;
   uniform float uWinterMix;
+  uniform vec4 uSeason;
 
   // Organic capillary bleed wave so shadow & glaze boundaries look painted on wet paper!
   float wcPaperBleed(vec2 p) {
@@ -370,9 +371,12 @@ export const GLSL_FOREST_BAKE_PARS = /* glsl */ `
       mix(uAtmoSkyBottom, uAtmoSunColor, 0.25),
       pow(cosSun, 3.0) * 0.65
     );
-    // In Winter mode, distant trees fade directly into warm raw watercolor paper (#efede5 after ACES)!
-    vec3 winterPaper = vec3(1.16, 1.13, 1.03);
-    vec3 targetWash = mix(paperSky * 0.96, winterPaper, uWinterMix * 0.88);
+    float skyBright = clamp(dot(uAtmoSkyBottom, vec3(0.333)) * 1.25, 0.15, 1.0);
+    vec3 springWash = mix(paperSky * 0.98, vec3(1.06, 1.00, 1.00) * skyBright, 0.35);
+    vec3 summerWash = paperSky * 0.96;
+    vec3 autumnWash = mix(paperSky * 0.96, vec3(1.06, 0.96, 0.84) * skyBright, 0.34);
+    vec3 winterWash = mix(paperSky * 0.96, vec3(1.16, 1.13, 1.03), skyBright * 0.88);
+    vec3 targetWash = springWash * uSeason.x + summerWash * uSeason.y + autumnWash * uSeason.z + winterWash * uSeason.w;
 
     return mix(linearCol, targetWash, glaze);
   }
@@ -441,6 +445,7 @@ export function createForestBake() {
     uAtmoShaftStrength: { value: 0.85 },
     uAtmoTime: { value: 0 },
     uWinterMix: { value: 1.0 },
+    uSeason: { value: new THREE.Vector4(0, 0, 0, 1) },
   };
 
   let boulders = [];
@@ -660,11 +665,22 @@ export function createForestBake() {
         uniforms.uAtmoSkyMid.value.copy(world.PALETTE.skyMid);
         uniforms.uAtmoSkyBottom.value.copy(world.PALETTE.skyBottom);
 
-        const key = world.getAtmosphereKey ? world.getAtmosphereKey() : 'golden';
-        const targetWinter = key === 'winter' ? 1.0 : 0.0;
-        const targetHaze = key === 'morning' ? 0.0062 : key === 'winter' ? 0.0055 : 0.0040;
-        const k = 1 - Math.exp(-dt * 2.8);
-        uniforms.uWinterMix.value = THREE.MathUtils.lerp(uniforms.uWinterMix.value, targetWinter, k);
+        const sKey = world.getSeasonKey ? world.getSeasonKey() : 'winter';
+        const tx = sKey === 'spring' ? 1 : 0;
+        const ty = sKey === 'summer' ? 1 : 0;
+        const tz = sKey === 'autumn' ? 1 : 0;
+        const tw = sKey === 'winter' ? 1 : 0;
+        const k = 1 - Math.exp(-dt * 3.0);
+        const sv = uniforms.uSeason.value;
+        sv.x = THREE.MathUtils.lerp(sv.x, tx, k);
+        sv.y = THREE.MathUtils.lerp(sv.y, ty, k);
+        sv.z = THREE.MathUtils.lerp(sv.z, tz, k);
+        sv.w = THREE.MathUtils.lerp(sv.w, tw, k);
+        const sum = Math.max(1e-4, sv.x + sv.y + sv.z + sv.w);
+        sv.divideScalar(sum);
+        uniforms.uWinterMix.value = sv.w;
+
+        const targetHaze = sKey === 'spring' ? 0.0052 : sKey === 'winter' ? 0.0055 : sKey === 'autumn' ? 0.0046 : 0.0038;
         uniforms.uAtmoHazeDensity.value = THREE.MathUtils.lerp(uniforms.uAtmoHazeDensity.value, targetHaze, k);
       }
 

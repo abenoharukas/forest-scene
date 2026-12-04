@@ -45,7 +45,8 @@ function localRng(seed) {
   };
 }
 
-export function createTrees(scene) {
+export function createTrees(scene, forestBake = null) {
+  const sharedSeason = forestBake?.uniforms?.uSeason || { value: new THREE.Vector4(0, 0, 0, 1) };
   const spruceBark = makeBarkTexture({
     base: '#685e56',
     crack: 'rgba(38,33,30,1)',
@@ -79,6 +80,7 @@ export function createTrees(scene) {
       variants: 2,
       detail: 'near',
       conifer: true,
+      role: 'spruce',
       baseRgb: [1.0, 1.0, 1.0],
       warmShift: [0.06, 0.06, 0.08],
     },
@@ -89,6 +91,7 @@ export function createTrees(scene) {
       variants: 2,
       detail: 'near',
       conifer: true,
+      role: 'spruce',
       baseRgb: [0.97, 0.99, 1.02],
       warmShift: [0.05, 0.06, 0.09],
     },
@@ -99,6 +102,7 @@ export function createTrees(scene) {
       variants: 2,
       detail: 'sapling',
       conifer: true,
+      role: 'spruce',
       baseRgb: [1.02, 1.02, 1.0],
       warmShift: [0.06, 0.06, 0.05],
     },
@@ -109,6 +113,7 @@ export function createTrees(scene) {
       variants: 2,
       detail: 'near',
       conifer: false,
+      role: 'beech',
       baseRgb: [1.0, 1.0, 0.98],
       warmShift: [0.09, 0.06, -0.04],
     },
@@ -119,6 +124,7 @@ export function createTrees(scene) {
       variants: 2,
       detail: 'near',
       conifer: false,
+      role: 'ginkgo',
       habit: 'upright',
       baseRgb: [1.02, 1.0, 0.96],
       warmShift: [0.06, 0.04, -0.05],
@@ -130,6 +136,7 @@ export function createTrees(scene) {
       variants: 2,
       detail: 'near',
       conifer: false,
+      role: 'maple',
       baseRgb: [1.02, 0.98, 0.96],
       warmShift: [0.07, 0.03, -0.04],
     },
@@ -140,6 +147,7 @@ export function createTrees(scene) {
       variants: 2,
       detail: 'far',
       conifer: true,
+      role: 'spruce',
       baseRgb: [0.96, 0.99, 1.02],
       warmShift: [0.05, 0.05, 0.08],
     },
@@ -150,6 +158,7 @@ export function createTrees(scene) {
       variants: 2,
       detail: 'far',
       conifer: false,
+      role: 'beech',
       baseRgb: [0.97, 0.99, 0.96],
       warmShift: [0.08, 0.05, -0.04],
     },
@@ -160,6 +169,7 @@ export function createTrees(scene) {
       variants: 2,
       detail: 'far',
       conifer: false,
+      role: 'ginkgo',
       habit: 'upright',
       baseRgb: [1.0, 0.98, 0.94],
       warmShift: [0.06, 0.04, -0.04],
@@ -172,7 +182,11 @@ export function createTrees(scene) {
   for (const [name, cfg] of Object.entries(SPECIES_CONFIG)) {
     cfg.trunkMat = makeWoodMaterial(cfg.bark, name);
 
-    const canopyAssets = makeStrokeMaterial(cfg.tex, name);
+    const canopyAssets = makeStrokeMaterial(cfg.tex, name, {
+      conifer: cfg.conifer,
+      role: cfg.role,
+      seasonUniform: sharedSeason,
+    });
     cfg.canopyMat = canopyAssets.mat;
     cfg.canopyDepthMat = canopyAssets.depthMat;
 
@@ -876,7 +890,7 @@ function makeWoodMaterial(barkTex, keyTag) {
   return mat;
 }
 
-function applyStrokeShader(material, keyTag, isDepth = false) {
+function applyStrokeShader(material, keyTag, { isDepth = false, conifer = true, seasonUniform } = {}) {
   const treeUniforms = { uTime: { value: 0 } };
   material.userData.treeUniforms = treeUniforms;
   treeMaterials.push(material);
@@ -887,11 +901,15 @@ function applyStrokeShader(material, keyTag, isDepth = false) {
   material.onBeforeCompile = function (shader, renderer) {
     if (prev) prev.call(this, shader, renderer);
     shader.uniforms.uTime = treeUniforms.uTime;
+    if (!conifer && seasonUniform) {
+      shader.uniforms.uTreeSeason = seasonUniform;
+    }
 
     shader.vertexShader = `
       attribute vec3 aSprayPivot;
       attribute vec2 aSprayLod;
       uniform float uTime;
+      ${!conifer ? 'uniform vec4 uTreeSeason;' : ''}
     ` + shader.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
@@ -917,6 +935,7 @@ function applyStrokeShader(material, keyTag, isDepth = false) {
          } else {
            morphScale = mix(1.0, 1.34, farLod);
          }
+         ${!conifer ? 'morphScale *= mix(1.0, 0.72, uTreeSeason.w);' : ''}
 
          vec3 relFromPivot = transformed - aSprayPivot;
          if (morphScale < 0.02) {
@@ -954,12 +973,12 @@ function applyStrokeShader(material, keyTag, isDepth = false) {
   };
 
   material.customProgramCacheKey = function () {
-    return `${prevKey ? prevKey.call(this) : ''}-wcstroke-${keyTag}-${isDepth ? 'd' : 'c'}`;
+    return `${prevKey ? prevKey.call(this) : ''}-wcstroke2-${keyTag}-${isDepth ? 'd' : 'c'}`;
   };
   return material;
 }
 
-function makeStrokeMaterial(tex, keyTag) {
+function makeStrokeMaterial(tex, keyTag, { conifer = true, role = 'spruce', seasonUniform } = {}) {
   const mat = new THREE.MeshStandardMaterial({
     map: tex.map,
     alphaMap: tex.alphaMap,
@@ -971,8 +990,9 @@ function makeStrokeMaterial(tex, keyTag) {
     metalness: 0.0,
   });
   keepAuthoredNormals(mat);
-  applyStrokeShader(mat, keyTag, false);
+  applyStrokeShader(mat, keyTag, { isDepth: false, conifer, seasonUniform });
   mat.userData.canopy = true;
+  mat.userData.speciesRole = role;
 
   const depthMat = new THREE.MeshDepthMaterial({
     depthPacking: THREE.RGBADepthPacking,
@@ -980,7 +1000,7 @@ function makeStrokeMaterial(tex, keyTag) {
     alphaTest: 0.38,
     side: THREE.DoubleSide,
   });
-  applyStrokeShader(depthMat, keyTag, true);
+  applyStrokeShader(depthMat, keyTag, { isDepth: true, conifer, seasonUniform });
 
   return { mat, depthMat };
 }
