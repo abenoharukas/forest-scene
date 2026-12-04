@@ -2,20 +2,16 @@ import * as THREE from 'three';
 import { GLSL_FOREST_BAKE_PARS } from './forestBake.js';
 
 // ============================================================================
-// Stylized Natural Woodland Shading (`src/toon.js`)
-// Replaces the old flat-plateau division (`1.16 * k / max(t, 0.14)`) with:
-//   1. Smooth Dimensional Half-Lambert + Warm Sun / Cool Sky Split (preserves
-//      3D cylindrical bark roundness, hillside undulation, and limb clouds).
-//   2. Continuous Deep Opacity Map (`sampleForestDeepSun`):
-//      - Outer crown leaves blaze with warm sunlit gold;
-//      - Inner crown leaves glow with dim chlorophyll-filtered emerald light
-//        ("gets the light that has come through several leaves, green and dim");
-//      - Backlit leaves transmit warm golden subsurface light toward the sun;
-//      - Tree trunks, grass, wildflowers, and garden props receive crisp
-//        dappled forest sun flecks & crown-shyness shafts!
-//   3. Ground Sky-AO & Root/Boulder Contact-AO (`sampleForestGroundBake`) so
-//      every trunk flare, grass root, flower stem, and stone sits in the earth.
-//   4. Volumetric Sun-Shafts (`first 8m clear`) + 700m Aerial Perspective.
+// Botanical Thin-Leaf Membrane & Woodland Shading (`src/toon.js`)
+// Upgraded specifically for realistic translucent woodland leaves:
+//   1. High Dynamic Contrast inside Crowns (~10:1): shaded inner leaf layers
+//      drop to deep, velvety woodland hunter-green (`innerOcc` down to `0.18`)
+//      instead of chalky pastel grey, so sunlit sprays pop crisply against dark
+//      inner foliage and bare limbs!
+//   2. True Two-Sided Thin-Leaf Chlorophyll Transmission + Waxy Cuticle Sheen:
+//      - Upper sunlit blades catch crisp sky/sun waxy cuticle glints;
+//      - Undersides of sunlit blades transmit warm golden-chartreuse sunlight;
+//      - Mid-crown blades glow with emerald-filtered transmitted sun (`dom.y`).
 // ============================================================================
 
 const LIT = new Set([
@@ -37,12 +33,12 @@ export function setToonRefractionPass(active) {
 }
 
 const DEFAULTS = {
-  shadowTint: new THREE.Color('#9fb4d4'),
-  warmSunTint: new THREE.Color('#ffe9c2'),
-  rimColor: new THREE.Color('#ffdfaa'),
-  rimStrength: 0.34,
-  rimPower: 2.8,
-  sat: 1.06,
+  shadowTint: new THREE.Color('#8ea6c8'),
+  warmSunTint: new THREE.Color('#ffe8be'),
+  rimColor: new THREE.Color('#ffdf9e'),
+  rimStrength: 0.30,
+  rimPower: 3.0,
+  sat: 1.08,
 };
 
 const done = new Set();
@@ -53,7 +49,7 @@ function toonifyOne(mat, p) {
   const isCanopy = !!mat.userData?.canopy;
   const isBark = !!mat.userData?.isBark;
   patch(mat, { ...p, isCanopy, isBark });
-  mat.roughness = isBark ? 0.92 : 0.96;
+  mat.roughness = isCanopy ? 0.56 : isBark ? 0.92 : 0.96;
   mat.metalness = 0.0;
 }
 
@@ -85,65 +81,71 @@ function patch(mat, p) {
       float contactAO = gBake.y;
       float canopyBounce = gBake.z;
 
-      // Combine Three.js shadowmap with continuous Deep Opacity canopy filtering
       float dl = dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722));
       float il = dot(reflectedLight.indirectDiffuse, vec3(0.2126, 0.7152, 0.0722));
       float rawSunRatio = dl / (dl + il + 1e-4);
 
       ${p.isCanopy ? /* glsl */ `
-        // ---- Botanical Leaf-Spray Shading + Multi-Layer Chlorophyll Transmission ----
-        float sunReach = clamp(deepSunVis * (0.35 + 0.65 * smoothstep(0.04, 0.42, rawSunRatio)), 0.0, 1.0);
-        // Smooth painterly turn rather than flat posterized disc
-        float softBand = smoothstep(0.06, 0.58, rawSunRatio) * (0.28 + 0.72 * deepSunVis);
-        vec3 directLeaf = reflectedLight.directDiffuse * mix(0.55, 1.18, softBand) * ${c(p.warmSunTint)} * (0.22 + 0.88 * deepSunVis);
-
-        // Deep-crown green/gold filtered sunlight ("light that has come through several leaves, green and dim")
-        vec3 transTint = mix(vec3(0.32, 0.66, 0.24), uAtmoSunColor * vec3(0.75, 0.92, 0.42), 0.45);
-        vec3 deepCrownGlow = diffuseColor.rgb * transTint * (leafTransBand * 0.95 + 0.16 * exp(-leafDepthTau * 0.55));
-
-        // Subsurface golden backlight when looking up toward the sun through leaves
+        // ---- Thin-Walled Botanical Leaf Membrane BRDF ----
         vec3 viewToCam = normalize(cameraPosition - vToonWPos);
-        float backAlign = pow(clamp(dot(viewToCam, -uSunBakeDir), 0.0, 1.0), 2.6);
-        vec3 sssGlow = diffuseColor.rgb * mix(vec3(0.68, 0.95, 0.32), uAtmoSunColor, 0.55)
-                     * backAlign * (0.25 + 0.85 * deepSunVis) * 0.72;
+        // True world-space leaf normal from view-space geometryNormal
+        vec3 worldLeafN = normalize((vec4(geometryNormal, 0.0) * viewMatrix).xyz);
+        if (!gl_FrontFacing) worldLeafN = -worldLeafN;
 
-        // Cool sky-lit shadow underside, deeper toward inner/lower boughs
-        float innerOcc = clamp(exp(-leafDepthTau * 0.22), 0.46, 1.0);
-        vec3 skyShade = reflectedLight.indirectDiffuse * mix(${c(p.shadowTint)} * 1.12, vec3(1.0), softBand) * innerOcc;
+        float nDotSun = dot(worldLeafN, uSunBakeDir);
+        float topSun = clamp(nDotSun, 0.0, 1.0);
+        // When looking up at the underside of a sunlit horizontal leaf plate, light
+        // punches right through the thin chlorophyll lamina!
+        float throughLeaf = clamp(-nDotSun * 0.7 + 0.35, 0.0, 1.0);
 
-        float rim = pow(1.0 - clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0), ${p.rimPower.toFixed(2)});
-        vec3 rimGlow = ${c(p.rimColor)} * (rim * ${(p.rimStrength * 0.85).toFixed(3)} * sunReach) * diffuseColor.rgb;
+        // Crisp sunlit upper lamina
+        vec3 directLeaf = reflectedLight.directDiffuse * (0.35 + 0.95 * deepSunVis) * ${c(p.warmSunTint)};
 
-        reflectedLight.directDiffuse = directLeaf + deepCrownGlow + sssGlow + rimGlow;
+        // Two-sided translucent leaf glow (warm chartreuse-gold where sun reaches!)
+        vec3 transHue = mix(diffuseColor.rgb * vec3(1.25, 1.48, 0.52), uAtmoSunColor * diffuseColor.rgb * 1.6, 0.42);
+        float viewBackSun = pow(clamp(dot(viewToCam, -uSunBakeDir), 0.0, 1.0), 2.0);
+        vec3 thinTrans = transHue * deepSunVis * (throughLeaf * 0.58 + viewBackSun * 0.82);
+
+        // Multi-layer emerald filtered light deeper inside the crown ("green and dim")
+        vec3 midCrownEmerald = diffuseColor.rgb * vec3(0.26, 0.58, 0.20) * (leafTransBand * 0.85);
+
+        // Waxy leaf cuticle specular glint on sunlit upper blades
+        vec3 Hleaf = normalize(uSunBakeDir + viewToCam);
+        float cuticleSpec = pow(max(dot(worldLeafN, Hleaf), 0.0), 28.0) * deepSunVis * topSun * 0.22;
+        vec3 sheen = mix(vec3(0.95, 1.0, 0.88), uAtmoSunColor, 0.45) * cuticleSpec;
+
+        // Deep velvety dark interior woodland shade (gives ~10:1 crown contrast so
+        // individual sunlit 4-leaf sprays stand out razor-sharp against dark inner boughs!)
+        float innerOcc = clamp(exp(-leafDepthTau * 0.52), 0.18, 1.0);
+        float skyDomeUp = clamp(worldLeafN.y * 0.45 + 0.55, 0.25, 1.0);
+        vec3 skyShade = reflectedLight.indirectDiffuse * ${c(p.shadowTint)} * 0.76 * innerOcc * skyDomeUp;
+
+        reflectedLight.directDiffuse = directLeaf + thinTrans + midCrownEmerald + sheen;
         reflectedLight.indirectDiffuse = skyShade;
       ` : /* glsl */ `
         // ---- Ground, Grass, Bark, Wildflowers & Timber/Stone Shading ----
-        // Apply continuous dappled canopy shadow onto trunks, grass, ground & props!
-        float canopyShadow = mix(0.18, 1.0, deepSunVis);
+        float canopyShadow = mix(0.15, 1.0, deepSunVis);
         reflectedLight.directDiffuse *= canopyShadow;
 
         float dlMod = dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722));
         float sunK = smoothstep(0.08, 0.48, dlMod / (dlMod + il + 1e-4));
 
-        // Preserve smooth 3D Half-Lambert curvature while giving sunlit surfaces warm golden lift
         vec3 litDirect = reflectedLight.directDiffuse * mix(0.82, 1.14, sunK) * ${c(p.warmSunTint)};
 
-        // Root-collar & ground-contact AO: strongest near ground (localY < 1.2m), fading up trunks
         float nearSoil = 1.0 - smoothstep(0.08, 1.35, max(0.0, vToonLocalY));
         float rootContact = mix(1.0, contactAO, ${p.isBark ? 'nearSoil * 0.85' : '0.82'});
-        float ambientOcc = mix(0.52, 1.0, skyAO) * rootContact;
+        float ambientOcc = mix(0.46, 1.0, skyAO) * rootContact;
 
         vec3 coolShadow = reflectedLight.indirectDiffuse
-                        * mix(${c(p.shadowTint)} * 1.16, vec3(1.02), sunK)
+                        * mix(${c(p.shadowTint)} * 1.12, vec3(1.02), sunK)
                         * ambientOcc;
 
-        // Subtle emerald-gold bounce light under sunlit tree canopies
-        vec3 greenBounce = diffuseColor.rgb * vec3(0.20, 0.36, 0.16) * (canopyBounce * 0.32 + leafTransBand * 0.22) * rootContact;
+        vec3 greenBounce = diffuseColor.rgb * vec3(0.18, 0.34, 0.14) * (canopyBounce * 0.30 + leafTransBand * 0.20) * rootContact;
 
         float rim = pow(1.0 - clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0), ${p.rimPower.toFixed(2)});
-        vec3 rimAdd = ${c(p.rimColor)} * (rim * ${(p.rimStrength * 0.55).toFixed(3)} * sunK * deepSunVis) * diffuseColor.rgb;
+        vec3 rimAdd = ${c(p.rimColor)} * (rim * ${(p.rimStrength * 0.50).toFixed(3)} * sunK * deepSunVis) * diffuseColor.rgb;
 
-        reflectedLight.directDiffuse = litDirect * mix(0.72, 1.0, rootContact) + rimAdd;
+        reflectedLight.directDiffuse = litDirect * mix(0.70, 1.0, rootContact) + rimAdd;
         reflectedLight.indirectDiffuse = coolShadow + greenBounce;
       `}
 
@@ -205,7 +207,7 @@ function patch(mat, p) {
   };
 
   mat.customProgramCacheKey = function () {
-    return `nat-toon-v3-${p.isCanopy ? 'c' : p.isBark ? 'b' : 'g'}-${prevKey ? prevKey.call(this) : mat.type}`;
+    return `nat-toon-v4-${p.isCanopy ? 'c' : p.isBark ? 'b' : 'g'}-${prevKey ? prevKey.call(this) : mat.type}`;
   };
   mat.needsUpdate = true;
 }

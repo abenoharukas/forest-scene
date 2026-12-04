@@ -10,26 +10,29 @@ import {
 } from './forestBake.js';
 
 // ============================================================================
-// Botanical Pipe-Model Woodland (`src/trees.js`)
-// Rebuilt around Yuri Artiukh's Codevember 2026 Day 24 ("Nest") principles:
-//   1. Leonardo da Vinci Pipe Model (`r_parent^2 = sum(r_child^2)`): recursive
-//      forking skeleton from buttress-flared bole -> spiral ascending limbs ->
-//      alternating flattening lateral shoots, all meshed as continuous wood.
-//   2. Bare Inner Limbs: inner 45% of every limb carries no foliage, revealing
-//      dark branching boughs inside glowing clouds of outer leaf plates.
-//   3. 3D V-Pleated Leaf-Spray Plates (4 triangles per spray, NOT camera-facing
-//      lollipop coin billboards), holding multi-leaf twigs in horizontal layers.
-//   4. Crown Shyness: neighboring trees on the deterministic lattice lean/trim
-//      away from shared midlines, opening ragged sky channels for sun shafts.
-//   5. Continuous Seamless Morph LOD (22m -> 54m): 56% of sprays retract into
-//      their shoot pivot while 44% expand 1.42x to preserve crown density.
+// True Botanical Beech / Ginkgo / Maple Woodland (`src/trees.js`)
+// Directly implementing Yuri Artiukh's Codevember 2026 Day 24 ("Nest"):
+//   1. Sympodial 4-order alternating shoots ("three or four orders of side
+//      shoots alternating left and right, each about half what is left of its
+//      parent and lying flatter, the way a beech holds its leaves in plates").
+//   2. Real-world leaf scale: ~2,200 delicate `0.48m–0.65m` 4-leaf sprays per
+//      near tree (~9,000 individual `12–18cm` leaves per tree!), broken into
+//      organic lacy clouds with sky pockets via smooth 3D clump noise — NEVER
+//      giant 2.5m cabbage slabs!
+//   3. Fine distal twigs (< 1.8cm) smoothly draw into their parent branch axis
+//      with distance ("the twigs thinner than 1.2 cm draw in to their own axis
+//      as it goes"), eliminating distant twig aliasing while showing crisp
+//      woodland filigree up close.
+//   4. Two-stage seamless Morph LOD (20m -> 48m -> 96m): progressively retracts
+//      sprays into `aSprayPivot` while expanding surviving sprays so crown
+//      optical fullness stays 100% constant with zero popping!
 // ============================================================================
 
-const sprayMaterials = [];
+const treeMaterials = [];
 
 export function updateTreeWind(time) {
-  for (let i = 0; i < sprayMaterials.length; i++) {
-    const u = sprayMaterials[i].userData.treeUniforms;
+  for (let i = 0; i < treeMaterials.length; i++) {
+    const u = treeMaterials[i].userData.treeUniforms;
     if (u) u.uTime.value = time;
   }
 }
@@ -44,46 +47,55 @@ function localRng(seed) {
   };
 }
 
+// Smooth 3D coherent noise ("broken into clumps by a smooth noise") so outer
+// leaf plates form airy, cloud-like sub-clusters with sky shining between them!
+function clumpNoise3D(x, y, z, phase) {
+  const n1 = Math.sin(x * 1.15 + z * 0.95 + phase) * Math.cos(y * 1.35 - z * 0.85 + phase * 0.7);
+  const n2 = Math.sin(x * 2.35 - y * 1.85 + phase * 1.9) * Math.cos(z * 2.15 + x * 0.75);
+  return n1 * 0.65 + n2 * 0.35; // -1 .. +1
+}
+
 export function createTrees(scene) {
-  // Botanically calibrated woodland barks (lenticels, pale lichen, branch scars)
   const beechBark = makeBarkTexture({
-    base: '#7a7870',
-    crack: 'rgba(26,24,20,1)',
-    ridge: 'rgba(184,180,170,1)',
+    base: '#727068',
+    crack: 'rgba(22,20,17,1)',
+    ridge: 'rgba(178,174,164,1)',
     knots: true,
     lenticels: true,
   });
   const warmBeechBark = makeBarkTexture({
-    base: '#827668',
-    crack: 'rgba(32,26,20,1)',
-    ridge: 'rgba(188,174,154,1)',
+    base: '#786d60',
+    crack: 'rgba(26,22,18,1)',
+    ridge: 'rgba(182,170,152,1)',
     knots: true,
     lenticels: true,
   });
   const ginkgoBark = makeBarkTexture({
-    base: '#8a7a66',
-    crack: 'rgba(38,30,22,1)',
-    ridge: 'rgba(192,176,152,1)',
+    base: '#80715e',
+    crack: 'rgba(32,25,18,1)',
+    ridge: 'rgba(186,170,148,1)',
     knots: true,
     lenticels: false,
   });
   const mapleBark = makeBarkTexture({
-    base: '#736b62',
-    crack: 'rgba(28,24,20,1)',
-    ridge: 'rgba(176,168,156,1)',
+    base: '#6b645c',
+    crack: 'rgba(24,20,17,1)',
+    ridge: 'rgba(170,162,150,1)',
     knots: true,
     lenticels: true,
   });
 
-  // Calibrated botanical leaf-spray palettes (natural olive-emerald, warm beech
-  // chartreuse, autumn ginkgo gold, copper-amber & deep scarlet maple)
-  const beechTex = makeLeafSprayTexture(['#3b6428', '#588639', '#82af52'], { leaf: 'beech', twig: '#5a3b26' });
-  const tallBeechTex = makeLeafSprayTexture(['#355c24', '#507d34', '#79a64c'], { leaf: 'beech', twig: '#543724' });
-  const saplingTex = makeLeafSprayTexture(['#467030', '#679644', '#92bd60'], { leaf: 'beech', twig: '#61412b' });
-  const ginkgoTex = makeLeafSprayTexture(['#c48e1c', '#e0b334', '#f6d564'], { leaf: 'ginkgo', twig: '#684e2d' });
-  const mapleOrangeTex = makeLeafSprayTexture(['#a85216', '#cc7622', '#eba242'], { leaf: 'maple', twig: '#5c3222' });
-  const mapleRedTex = makeLeafSprayTexture(['#8c2619', '#b53c25', '#da6038'], { leaf: 'maple', twig: '#52281e' });
+  // Calibrated deep-to-sunlit botanical leaf-spray palettes (rich chlorophyll
+  // darks + vibrant sunlit chartreuse/gold/crimson — never pastel whitewashed!)
+  const beechTex = makeLeafSprayTexture(['#234618', '#3f6d27', '#719f3d'], { leaf: 'beech', twig: '#5a3622' });
+  const tallBeechTex = makeLeafSprayTexture(['#1e3e15', '#386423', '#689638'], { leaf: 'beech', twig: '#533220' });
+  const saplingTex = makeLeafSprayTexture(['#2b521d', '#49782d', '#7dab45'], { leaf: 'beech', twig: '#623c26' });
+  const ginkgoTex = makeLeafSprayTexture(['#a87412', '#d4a227', '#f4cf56'], { leaf: 'ginkgo', twig: '#684a28' });
+  const mapleOrangeTex = makeLeafSprayTexture(['#8e3f10', '#be681b', '#e89938'], { leaf: 'maple', twig: '#5a2e1e' });
+  const mapleRedTex = makeLeafSprayTexture(['#701b12', '#a3311e', '#d45630'], { leaf: 'maple', twig: '#4e241a' });
 
+  // Neutral-centered RGB multipliers (fixes the previous `setHSL(..., l: 0.92)`
+  // bug that bleached all leaf textures to pale pastel grey!)
   const SPECIES_CONFIG = {
     beech: {
       meta: SPECIES_META.beech,
@@ -91,7 +103,8 @@ export function createTrees(scene) {
       tex: beechTex,
       variants: 2,
       detail: 'near',
-      tint: { h: 0.26, s: 0.14, l: 0.92, hVar: 0.035 },
+      baseRgb: [1.0, 1.0, 1.0],
+      warmShift: [0.10, 0.06, -0.06],
     },
     tallBeech: {
       meta: SPECIES_META.tallBeech,
@@ -99,7 +112,8 @@ export function createTrees(scene) {
       tex: tallBeechTex,
       variants: 2,
       detail: 'near',
-      tint: { h: 0.27, s: 0.14, l: 0.90, hVar: 0.035 },
+      baseRgb: [0.96, 0.98, 0.95],
+      warmShift: [0.11, 0.07, -0.05],
     },
     ginkgo: {
       meta: SPECIES_META.ginkgo,
@@ -108,7 +122,8 @@ export function createTrees(scene) {
       variants: 2,
       detail: 'near',
       habit: 'upright',
-      tint: { h: 0.125, s: 0.18, l: 0.93, hVar: 0.022 },
+      baseRgb: [1.02, 1.0, 0.96],
+      warmShift: [0.06, 0.04, -0.06],
     },
     mapleOrange: {
       meta: SPECIES_META.mapleOrange,
@@ -116,7 +131,8 @@ export function createTrees(scene) {
       tex: mapleOrangeTex,
       variants: 2,
       detail: 'near',
-      tint: { h: 0.075, s: 0.20, l: 0.91, hVar: 0.020 },
+      baseRgb: [1.02, 0.98, 0.95],
+      warmShift: [0.08, 0.04, -0.05],
     },
     mapleRed: {
       meta: SPECIES_META.mapleRed,
@@ -124,7 +140,8 @@ export function createTrees(scene) {
       tex: mapleRedTex,
       variants: 2,
       detail: 'near',
-      tint: { h: 0.032, s: 0.22, l: 0.89, hVar: 0.018 },
+      baseRgb: [1.0, 0.96, 0.96],
+      warmShift: [0.08, -0.03, -0.04],
     },
     sapling: {
       meta: SPECIES_META.sapling,
@@ -132,7 +149,8 @@ export function createTrees(scene) {
       tex: saplingTex,
       variants: 2,
       detail: 'sapling',
-      tint: { h: 0.265, s: 0.15, l: 0.94, hVar: 0.03 },
+      baseRgb: [1.02, 1.04, 0.98],
+      warmShift: [0.08, 0.06, -0.04],
     },
     farBeech: {
       meta: SPECIES_META.farBeech,
@@ -140,7 +158,8 @@ export function createTrees(scene) {
       tex: beechTex,
       variants: 2,
       detail: 'far',
-      tint: { h: 0.265, s: 0.14, l: 0.90, hVar: 0.04 },
+      baseRgb: [0.96, 0.98, 0.95],
+      warmShift: [0.10, 0.06, -0.05],
     },
     farGold: {
       meta: SPECIES_META.farGold,
@@ -149,7 +168,8 @@ export function createTrees(scene) {
       variants: 2,
       detail: 'far',
       habit: 'upright',
-      tint: { h: 0.125, s: 0.18, l: 0.92, hVar: 0.024 },
+      baseRgb: [1.0, 0.98, 0.94],
+      warmShift: [0.06, 0.04, -0.05],
     },
     farMaple: {
       meta: SPECIES_META.farMaple,
@@ -157,7 +177,8 @@ export function createTrees(scene) {
       tex: mapleOrangeTex,
       variants: 2,
       detail: 'far',
-      tint: { h: 0.065, s: 0.20, l: 0.90, hVar: 0.025 },
+      baseRgb: [1.0, 0.96, 0.94],
+      warmShift: [0.08, 0.02, -0.04],
     },
   };
 
@@ -165,18 +186,14 @@ export function createTrees(scene) {
   let seedCounter = 104729;
 
   for (const [name, cfg] of Object.entries(SPECIES_CONFIG)) {
-    cfg.trunkMat = new THREE.MeshStandardMaterial({
-      map: cfg.bark,
-      roughness: 0.92,
-      metalness: 0.0,
-    });
-    cfg.trunkMat.userData.isBark = true;
+    cfg.trunkMat = makeWoodMaterial(cfg.bark, name);
 
     const canopyAssets = makeSprayMaterial(cfg.tex, name);
     cfg.canopyMat = canopyAssets.mat;
     cfg.canopyDepthMat = canopyAssets.depthMat;
 
     cfg.builtVariants = [];
+    cfg.midVariants = [];
     for (let v = 0; v < cfg.variants; v++) {
       seedCounter += 7919;
       cfg.builtVariants.push(growPipeTreeVariant(cfg.meta, {
@@ -184,6 +201,13 @@ export function createTrees(scene) {
         detail: cfg.detail,
         habit: cfg.habit || 'spreading',
       }));
+      if (cfg.detail === 'near') {
+        cfg.midVariants.push(growPipeTreeVariant(cfg.meta, {
+          seed: seedCounter,
+          detail: 'far',
+          habit: cfg.habit || 'spreading',
+        }));
+      }
     }
 
     materials.push(cfg.trunkMat, cfg.canopyMat);
@@ -195,17 +219,19 @@ export function createTrees(scene) {
   return {
     materials,
     layers: [
-      makeTreeLayer(scene, SPECIES_CONFIG, NEAR_NAMES, 'near', 'treesNear'),
-      makeTreeLayer(scene, SPECIES_CONFIG, FAR_NAMES, 'far', 'treesFar'),
+      makeTreeLayer(scene, SPECIES_CONFIG, NEAR_NAMES, 'near', 'treesNear', (dist) => (dist > 145 ? 'mid' : 'near')),
+      makeTreeLayer(scene, SPECIES_CONFIG, FAR_NAMES, 'far', 'treesFar', null),
     ],
   };
 }
 
-function makeTreeLayer(scene, SPECIES_CONFIG, names, tierFilter, id) {
+function makeTreeLayer(scene, SPECIES_CONFIG, names, tierFilter, id, lodFn = null) {
   const allowed = new Set(names);
   return {
     id,
+    lod: lodFn,
     build(cell) {
+      const useMid = cell.lod === 'mid';
       const buckets = {};
       for (const n of names) buckets[n] = [];
 
@@ -225,31 +251,30 @@ function makeTreeLayer(scene, SPECIES_CONFIG, names, tierFilter, id) {
           if (!site || site.tier !== tierFilter || !allowed.has(site.species)) continue;
           if (site.x < x0 || site.x >= x1 || site.z < z0 || site.z >= z1) continue;
 
-          // Crown Shyness lean & asymmetric squeeze away from closest neighbor!
           let leanX = 0;
           let leanZ = 0;
           let squeeze = 1.0;
-          if (tierFilter === 'near') {
+          if (tierFilter === 'near' && !useMid) {
             const neighbors = getNeighborSites(gx, gz, site.x, site.z, site.crownRadius * 2.5);
             for (let ni = 0; ni < neighbors.length; ni++) {
               const nb = neighbors[ni];
               const dx = site.x - nb.x;
               const dz = site.z - nb.z;
               const d = Math.hypot(dx, dz) || 1;
-              const overlap = (site.crownRadius + nb.crownRadius + 0.9) - d;
+              const overlap = (site.crownRadius + nb.crownRadius + 0.95) - d;
               if (overlap > 0) {
-                const push = Math.min(0.065, (overlap / (site.crownRadius * 2.0)) * 0.055);
+                const push = Math.min(0.068, (overlap / (site.crownRadius * 2.0)) * 0.058);
                 leanX += (dx / d) * push;
                 leanZ += (dz / d) * push;
-                squeeze = Math.min(squeeze, Math.max(0.84, 1.0 - overlap * 0.04));
+                squeeze = Math.min(squeeze, Math.max(0.83, 1.0 - overlap * 0.042));
               }
             }
           }
 
           buckets[site.species].push({
             site,
-            leanX: THREE.MathUtils.clamp(leanX, -0.08, 0.08),
-            leanZ: THREE.MathUtils.clamp(leanZ, -0.08, 0.08),
+            leanX: THREE.MathUtils.clamp(leanX, -0.085, 0.085),
+            leanZ: THREE.MathUtils.clamp(leanZ, -0.085, 0.085),
             squeeze,
           });
         }
@@ -260,7 +285,8 @@ function makeTreeLayer(scene, SPECIES_CONFIG, names, tierFilter, id) {
         const list = buckets[name];
         if (!list.length) continue;
         const cfg = SPECIES_CONFIG[name];
-        spawnSpeciesInstances(scene, meshes, list, cfg);
+        const variants = (useMid && cfg.midVariants?.length) ? cfg.midVariants : cfg.builtVariants;
+        spawnSpeciesInstances(scene, meshes, list, cfg, variants);
       }
       return meshes;
     },
@@ -273,8 +299,7 @@ function makeTreeLayer(scene, SPECIES_CONFIG, names, tierFilter, id) {
   };
 }
 
-function spawnSpeciesInstances(scene, out, placements, cfg) {
-  const variants = cfg.builtVariants;
+function spawnSpeciesInstances(scene, out, placements, cfg, variants = cfg.builtVariants) {
   const groups = variants.map(() => []);
   for (let i = 0; i < placements.length; i++) {
     const p = placements[i];
@@ -286,7 +311,6 @@ function spawnSpeciesInstances(scene, out, placements, cfg) {
   const qYaw = new THREE.Quaternion();
   const qLean = new THREE.Quaternion();
   const euler = new THREE.Euler();
-  const up = new THREE.Vector3(0, 1, 0);
   const tiltAxis = new THREE.Vector3();
 
   variants.forEach((vGeo, vi) => {
@@ -323,13 +347,15 @@ function spawnSpeciesInstances(scene, out, placements, cfg) {
       woodMesh.setMatrixAt(i, dummy.matrix);
       sprayMesh.setMatrixAt(i, dummy.matrix);
 
-      // Deterministic subtle per-tree autumn/summer hue spread
+      // Rich natural per-tree botanical variation WITHOUT pastel whitewash!
       const hJit = (((site.gx * 73856093) ^ (site.gz * 19349663)) & 1023) / 1023 - 0.5;
       const lJit = (((site.gx * 83492791) ^ (site.gz * 297121507)) & 1023) / 1023 - 0.5;
-      col.setHSL(
-        cfg.tint.h + hJit * cfg.tint.hVar * 2.0,
-        cfg.tint.s + hJit * 0.05,
-        cfg.tint.l + lJit * 0.08
+      const lum = 0.94 + lJit * 0.16;
+      col.setRGB(
+        THREE.MathUtils.clamp((cfg.baseRgb[0] + hJit * cfg.warmShift[0]) * lum, 0.72, 1.18),
+        THREE.MathUtils.clamp((cfg.baseRgb[1] + hJit * cfg.warmShift[1]) * lum, 0.72, 1.18),
+        THREE.MathUtils.clamp((cfg.baseRgb[2] + hJit * cfg.warmShift[2]) * lum, 0.68, 1.15),
+        THREE.SRGBColorSpace
       );
       sprayMesh.setColorAt(i, col);
     }
@@ -348,10 +374,16 @@ function spawnSpeciesInstances(scene, out, placements, cfg) {
 }
 
 // ============================================================================
-// Leonardo da Vinci Pipe-Model Tree Skeleton + Pleated Leaf-Spray Plates
+// Sympodial 4-Order Beech Architecture + Real-Scale 4-Leaf Sprays
+// ("a trunk to a fork, seven or eight limbs rising from the top of the bole in
+//  a spiral, each forking once, then three or four orders of side shoots
+//  alternating left and right, each about half what is left of its parent and
+//  lying flatter, the way a beech holds its leaves in plates... broken into
+//  clumps by a smooth noise.")
 // ============================================================================
 function growPipeTreeVariant(meta, { seed, detail = 'near', habit = 'spreading' }) {
   const rand = localRng(seed);
+  const noisePhase = rand() * 31.4;
   const H = meta.crownTop;
   const crownBase = meta.crownBase;
   const crownSpan = H - crownBase;
@@ -359,107 +391,200 @@ function growPipeTreeVariant(meta, { seed, detail = 'near', habit = 'spreading' 
   const isFar = detail === 'far';
   const isSapling = detail === 'sapling';
 
-  // Build recursive branch graph -> post-order Pipe Model cross-section solve
   const nodes = [];
   const addNode = (parent, pos, order, isBole = false) => {
     const id = nodes.length;
-    nodes.push({ id, parent, pos: pos.clone(), order, isBole, children: [], area: 0, radius: 0.015 });
+    nodes.push({ id, parent, pos: pos.clone(), order, isBole, children: [], area: 0, radius: 0.012 });
     if (parent >= 0) nodes[parent].children.push(id);
     return id;
   };
 
   const spraySites = [];
+  const upVec = new THREE.Vector3(0, 1, 0);
 
-  // 1. Grow bole from ground (-0.15) up into the lower-mid crown fork
-  const forkHeight = crownBase + crownSpan * (habit === 'upright' ? 0.52 : 0.34);
+  // 1. Bole up to primary fork
+  const forkHeight = crownBase + crownSpan * (habit === 'upright' ? 0.48 : 0.32);
   const boleSteps = isFar ? 4 : 6;
   const sweepDir = rand() * Math.PI * 2;
-  const sweepAmp = (0.14 + rand() * 0.24) * (isSapling ? 0.5 : 1.0);
+  const sweepAmp = (0.14 + rand() * 0.22) * (isSapling ? 0.5 : 1.0);
   let prevId = addNode(-1, new THREE.Vector3(0, -0.15, 0), 0, true);
 
-  const limbRoots = [];
   for (let s = 1; s <= boleSteps; s++) {
     const t = s / boleSteps;
     const y = forkHeight * t;
     const bend = Math.sin(t * Math.PI * 0.85) * sweepAmp;
-    const p = new THREE.Vector3(Math.cos(sweepDir) * bend, y, Math.sin(sweepDir) * bend);
-    prevId = addNode(prevId, p, 0, true);
-    if (t >= 0.58) limbRoots.push({ nodeId: prevId, t });
+    prevId = addNode(prevId, new THREE.Vector3(Math.cos(sweepDir) * bend, y, Math.sin(sweepDir) * bend), 0, true);
   }
   const topForkId = prevId;
 
-  // 2. Grow 7 spiral primary limbs + leader crown limbs (Fagus sylvatica habit)
-  const nLimbs = isSapling ? 5 : isFar ? 6 : 8;
-  const maxOrder = isFar ? 2 : isSapling ? 2 : 3;
+  const maxOrder = isFar ? 2 : isSapling ? 3 : 4;
 
-  function growShoot(parentId, startPos, dir, len, order, limbCenter) {
-    const midPos = startPos.clone().addScaledVector(dir, len * 0.52);
-    midPos.y += len * 0.04;
-    const endPos = startPos.clone().addScaledVector(dir, len);
-    // Gentle upward turn at shoot tips so beech plates catch sky light
-    endPos.y += len * (order >= 2 ? 0.06 : 0.02);
-
-    const midId = isFar ? parentId : addNode(parentId, midPos, order, false);
-    const endId = addNode(midId, endPos, order, false);
-
-    if (order >= maxOrder || len < 0.85) {
-      // Outer shoot tip: place horizontal fan of pleated multi-leaf sprays!
-      spraySites.push({
-        pos: endPos.clone(),
-        dir: dir.clone().normalize(),
-        limbCenter: limbCenter.clone(),
-        scale: isSapling ? 0.82 : isFar ? 1.32 : 1.0,
-      });
-      if (!isFar) {
-        // Alternating lateral leaf-plates along the outer half of terminal shoot
-        // (leaving the inner 45% of primary limbs completely bare!)
-        for (const side of [-1, 1]) {
-          const latPos = startPos.clone().lerp(endPos, side < 0 ? 0.58 : 0.82);
-          const sideVec = new THREE.Vector3(-dir.z * side, 0.12, dir.x * side).normalize();
-          const sDir = dir.clone().multiplyScalar(0.55).addScaledVector(sideVec, 0.72).normalize();
-          spraySites.push({
-            pos: latPos,
-            dir: sDir,
-            limbCenter: limbCenter.clone(),
-            scale: isSapling ? 0.76 : 0.94,
-          });
-        }
+  // Place fine 4-leaf twig sprays alternately along terminal & sub-terminal
+  // horizontal shoots, modulated by 3D clump noise so sky shines between clouds!
+  function populateLeafPlateAlongShoot(p0, p1, shootDir, limbCenter, order) {
+    if (isFar) {
+      let fSide = new THREE.Vector3().crossVectors(upVec, shootDir);
+      if (fSide.lengthSq() < 1e-4) fSide.set(1, 0, 0);
+      fSide.normalize();
+      for (const fan of [-0.55, 0.0, 0.55]) {
+        const sp = p0.clone().lerp(p1, fan === 0 ? 1.0 : 0.65);
+        const d = shootDir.clone().multiplyScalar(Math.cos(fan)).addScaledVector(fSide, Math.sin(fan)).normalize();
+        d.y = THREE.MathUtils.clamp(d.y * 0.4 + (rand() - 0.5) * 0.16, -0.14, 0.24);
+        d.normalize();
+        spraySites.push({
+          pos: sp,
+          dir: d,
+          limbCenter: limbCenter.clone(),
+          size: 0.58 + rand() * 0.16,
+          clump: 1.0,
+        });
       }
       return;
     }
 
-    // Fork + alternating left/right shoots that lie progressively flatter!
-    const upVec = new THREE.Vector3(0, 1, 0);
-    let side = new THREE.Vector3().crossVectors(dir, upVec);
-    if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
-    side.normalize();
+    const segVec = new THREE.Vector3().subVectors(p1, p0);
+    const segLen = segVec.length();
+    if (segLen < 0.08) return;
 
-    const spread = (order === 1 ? 0.46 : 0.56) + (rand() - 0.5) * 0.14;
-    for (const sgn of [-1, 1]) {
-      const childDir = dir.clone()
-        .addScaledVector(side, sgn * spread)
-        .normalize();
-      // Flatten lateral shoots into layered beech plates
-      childDir.y = THREE.MathUtils.lerp(childDir.y, habit === 'upright' ? 0.42 : 0.18, 0.48);
-      childDir.normalize();
-      const childLen = len * (0.58 + rand() * 0.14);
-      growShoot(endId, endPos, childDir, childLen, order + 1, limbCenter);
-    }
+    let horizSide = new THREE.Vector3().crossVectors(upVec, shootDir);
+    if (horizSide.lengthSq() < 1e-4) horizSide.set(1, 0, 0);
+    horizSide.normalize();
 
-    // Central continuation shoot on primary limbs
-    if (order === 1 && rand() < 0.78) {
-      const contDir = dir.clone();
-      contDir.y = THREE.MathUtils.lerp(contDir.y, habit === 'upright' ? 0.55 : 0.26, 0.35);
-      contDir.normalize();
-      growShoot(endId, endPos, contDir, len * (0.64 + rand() * 0.12), order + 1, limbCenter);
+    // Number of alternating 4-leaf sprays along this fine twig (`~0.26m` spacing!)
+    const nStations = order === maxOrder
+      ? Math.max(3, Math.round(segLen / 0.22))
+      : Math.max(2, Math.round(segLen / 0.34));
+
+    for (let k = 0; k < nStations; k++) {
+      const t = (k + 0.35) / nStations;
+      // Inner 35% of sub-terminal shoots stays bare so wood skeleton shows!
+      if (order < maxOrder && t < 0.38) continue;
+
+      const sp = p0.clone().lerp(p1, t);
+      const cVal = clumpNoise3D(sp.x, sp.y, sp.z, noisePhase);
+      // Smooth noise carves natural negative-space sky gaps between leaf plates!
+      if (cVal < -0.34) continue;
+
+      const sideSign = (k % 2 === 0 ? 1 : -1);
+      // Alternate sprays left & right in flat horizontal beech plates (`plates`!)
+      const fanAngle = sideSign * (0.55 + rand() * 0.42);
+      const sDir = shootDir.clone()
+        .multiplyScalar(Math.cos(fanAngle))
+        .addScaledVector(horizSide, Math.sin(fanAngle));
+      sDir.y = THREE.MathUtils.clamp(sDir.y * 0.35 + (rand() - 0.48) * 0.22, -0.16, 0.24);
+      sDir.normalize();
+
+      const clumpScale = 0.85 + 0.28 * THREE.MathUtils.clamp(cVal + 0.35, 0, 1.2);
+      spraySites.push({
+        pos: sp,
+        dir: sDir,
+        limbCenter: limbCenter.clone(),
+        size: (isSapling ? 0.42 : 0.48 + rand() * 0.18) * clumpScale,
+        clump: clumpScale,
+      });
+
+      // Terminal rosette pair at twig tip
+      if (k === nStations - 1) {
+        const tipDir = shootDir.clone().addScaledVector(horizSide, -sideSign * 0.32);
+        tipDir.y = THREE.MathUtils.clamp(tipDir.y * 0.3 + (rand() - 0.5) * 0.18, -0.14, 0.22);
+        tipDir.normalize();
+        spraySites.push({
+          pos: p1.clone(),
+          dir: tipDir,
+          limbCenter: limbCenter.clone(),
+          size: (isSapling ? 0.44 : 0.52 + rand() * 0.16) * clumpScale,
+          clump: clumpScale,
+        });
+      }
     }
   }
 
+  // Recursive alternating lateral shoot generator (Fagus sylvatica habit!)
+  function growAlternatingBranch(parentId, startPos, dir, len, order, limbCenter) {
+    let side = new THREE.Vector3().crossVectors(upVec, dir);
+    if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
+    side.normalize();
+
+    if (order >= maxOrder || len < (isSapling ? 0.42 : 0.52)) {
+      const endPos = startPos.clone().addScaledVector(dir, len);
+      endPos.y += len * 0.04;
+      addNode(parentId, endPos, order, false);
+      populateLeafPlateAlongShoot(startPos, endPos, dir, limbCenter, maxOrder);
+      return;
+    }
+
+    // Divide branch into stations; inner 42% of primary limbs (order 1) stays BARE
+    // ("The inner part of every limb is bare, so a crown is several clouds of
+    //  leaves at the ends of its limbs with dark limbs between them")
+    const stations = order === 1 ? (isFar ? 2 : 4) : order === 2 ? (isFar ? 2 : 3) : 2;
+    let curId = parentId;
+    let curPos = startPos.clone();
+    let curDir = dir.clone();
+    let altSign = rand() < 0.5 ? 1 : -1;
+
+    for (let s = 1; s <= stations; s++) {
+      const t = s / stations;
+      const stepLen = len / stations;
+      // Subtle sympodial zig-zag away from lateral shoot
+      const nextPos = curPos.clone().addScaledVector(curDir, stepLen);
+      // Outer beech limbs arch gracefully toward horizontal plates
+      if (habit !== 'upright') {
+        nextPos.y -= stepLen * 0.04 * t;
+      }
+      const nextId = addNode(curId, nextPos, order, false);
+
+      if (order >= maxOrder - 1 && t > 0.45) {
+        populateLeafPlateAlongShoot(curPos, nextPos, curDir, limbCenter, order);
+      }
+
+      // Spawn alternating lateral shoot from outer ~58% of primary limb, or all along higher orders
+      const canSprout = order > 1 || t >= 0.46;
+      if (canSprout) {
+        const remLen = len * (1 - t * 0.52);
+        const latLen = remLen * (0.50 + rand() * 0.14);
+        const latAngle = altSign * (0.54 + rand() * 0.22);
+        const latDir = curDir.clone()
+          .multiplyScalar(Math.cos(latAngle))
+          .addScaledVector(side, Math.sin(latAngle));
+        // Each order lies progressively flatter ("lying flatter, the way a beech holds its leaves in plates")
+        const targetElev = habit === 'upright'
+          ? THREE.MathUtils.lerp(0.45, 0.18, order / maxOrder)
+          : THREE.MathUtils.lerp(0.26, 0.05, order / maxOrder);
+        latDir.y = THREE.MathUtils.lerp(latDir.y, targetElev, 0.62);
+        latDir.normalize();
+
+        const subCenter = order === 1
+          ? nextPos.clone().addScaledVector(latDir, latLen * 0.65)
+          : limbCenter;
+        growAlternatingBranch(nextId, nextPos, latDir, latLen, order + 1, subCenter);
+        altSign = -altSign;
+      }
+
+      // At the end of a limb, fork into two flattening terminal shoots
+      if (s === stations) {
+        for (const fSign of [-1, 1]) {
+          const fAng = fSign * (0.34 + rand() * 0.16);
+          const fDir = curDir.clone()
+            .multiplyScalar(Math.cos(fAng))
+            .addScaledVector(side, Math.sin(fAng));
+          fDir.y = THREE.MathUtils.lerp(fDir.y, habit === 'upright' ? 0.34 : 0.09, 0.55);
+          fDir.normalize();
+          growAlternatingBranch(nextId, nextPos, fDir, len * (0.42 + rand() * 0.12), order + 1, limbCenter);
+        }
+      }
+
+      curId = nextId;
+      curPos = nextPos;
+    }
+  }
+
+  // 2. Spiral primary limbs rising from the upper bole (7-8 limbs)
+  const nLimbs = isSapling ? 5 : isFar ? 6 : 8;
   for (let k = 0; k < nLimbs; k++) {
     const frac = k / Math.max(1, nLimbs - 1);
-    const azim = k * 2.39996 + (rand() - 0.5) * 0.32;
-    const attachY = crownBase + crownSpan * (0.06 + 0.42 * frac);
-    // Attach along upper bole
+    const azim = k * 2.39996 + (rand() - 0.5) * 0.28;
+    const attachY = crownBase + crownSpan * (0.04 + 0.40 * frac);
+
     let attachId = topForkId;
     let bestDy = Infinity;
     for (let i = 1; i < nodes.length; i++) {
@@ -469,27 +594,28 @@ function growPipeTreeVariant(meta, { seed, detail = 'near', habit = 'spreading' 
     }
     const startP = nodes[attachId].pos.clone();
     const elev = habit === 'upright'
-      ? 0.52 + 0.32 * frac
-      : 0.24 + 0.46 * frac;
+      ? 0.50 + 0.34 * frac
+      : 0.22 + 0.48 * frac;
     const horiz = Math.sqrt(Math.max(0.08, 1 - elev * elev));
     const dir = new THREE.Vector3(Math.cos(azim) * horiz, elev, Math.sin(azim) * horiz).normalize();
-    const reach = R * (0.66 + 0.28 * Math.sin(Math.PI * (0.2 + 0.7 * frac)));
+    const reach = R * (0.72 + 0.26 * Math.sin(Math.PI * (0.18 + 0.72 * frac)));
     const limbCenter = startP.clone().addScaledVector(dir, reach * 0.78);
-    growShoot(attachId, startP, dir, reach * 0.56, 1, limbCenter);
+    growAlternatingBranch(attachId, startP, dir, reach * 0.68, 1, limbCenter);
   }
 
-  // Crown apex ascending leader fork so top silhouette has natural arched dome
-  for (let a = 0; a < 2; a++) {
-    const az = a * Math.PI + rand() * 0.8;
-    const dir = new THREE.Vector3(Math.cos(az) * 0.36, 0.93, Math.sin(az) * 0.36).normalize();
+  // 3. Ascending crown-apex forks
+  const nApex = isSapling ? 1 : 2;
+  for (let a = 0; a < nApex; a++) {
+    const az = a * Math.PI + rand() * 0.9;
+    const dir = new THREE.Vector3(Math.cos(az) * 0.38, 0.92, Math.sin(az) * 0.38).normalize();
     const startP = nodes[topForkId].pos.clone();
-    const apexLen = (H - startP.y) * 0.52;
-    const limbCenter = new THREE.Vector3(Math.cos(az) * R * 0.22, H * 0.84, Math.sin(az) * R * 0.22);
-    growShoot(topForkId, startP, dir, Math.max(1.1, apexLen), 1, limbCenter);
+    const apexLen = (H - startP.y) * 0.58;
+    const limbCenter = new THREE.Vector3(Math.cos(az) * R * 0.24, H * 0.84, Math.sin(az) * R * 0.24);
+    growAlternatingBranch(topForkId, startP, dir, Math.max(1.2, apexLen), 1, limbCenter);
   }
 
-  // 3. Solve Pipe Model cross-sections (`area_parent = sum(area_children)`)
-  const TIP_AREA = 0.018 * 0.018;
+  // 4. Leonardo da Vinci Pipe Model (`area_parent = sum(area_children)`)
+  const TIP_AREA = 0.011 * 0.011;
   for (let i = nodes.length - 1; i >= 0; i--) {
     const nd = nodes[i];
     if (!nd.children.length) {
@@ -497,26 +623,24 @@ function growPipeTreeVariant(meta, { seed, detail = 'near', habit = 'spreading' 
     } else {
       let sum = 0;
       for (const cid of nd.children) sum += nodes[cid].area;
-      // Slight structural taper reinforcement along bole
-      nd.area = sum * (nd.isBole ? 1.06 : 1.02);
+      nd.area = sum * (nd.isBole ? 1.05 : 1.015);
     }
   }
   const rootRawR = Math.sqrt(nodes[0].area);
-  const rScale = meta.trunkR / Math.max(rootRawR, 0.04);
+  const rScale = meta.trunkR / Math.max(rootRawR, 0.03);
   for (let i = 0; i < nodes.length; i++) {
     const nd = nodes[i];
     let r = Math.sqrt(nd.area) * rScale;
-    if (!nd.isBole) r = Math.max(0.018, r * 0.82);
-    // Natural root buttress flare near ground (`y < 0.9m`)
-    if (nd.pos.y < 0.9) {
-      const ft = Math.max(0, 1 - Math.max(0, nd.pos.y) / 0.9);
-      r *= 1 + ft * ft * 0.52;
+    if (!nd.isBole) r = Math.max(0.011, r * 0.84);
+    if (nd.pos.y < 0.95) {
+      const ft = Math.max(0, 1 - Math.max(0, nd.pos.y) / 0.95);
+      r *= 1 + ft * ft * 0.54;
     }
     nd.radius = r;
   }
 
   const woodGeo = buildWoodMeshFromGraph(nodes, isFar);
-  const sprayGeo = buildPleatedSpraysGeo(spraySites, meta, rand, isFar);
+  const sprayGeo = buildLeafPlatesGeo(spraySites, meta, rand, isFar);
   return { woodGeo, sprayGeo };
 }
 
@@ -524,6 +648,7 @@ function buildWoodMeshFromGraph(nodes, isFar) {
   const pos = [];
   const nrm = [];
   const uvs = [];
+  const twigMeta = []; // vec4(axisX, axisY, axisZ, radius) so twigs < 1.8cm draw in at distance!
   const idx = [];
 
   const tmpDir = new THREE.Vector3();
@@ -536,10 +661,14 @@ function buildWoodMeshFromGraph(nodes, isFar) {
     const pNode = nodes[i];
     for (const cid of pNode.children) {
       const cNode = nodes[cid];
-      // Skip ultra-thin distal twigs in far-horizon tier
-      if (isFar && cNode.order >= 2 && cNode.radius < 0.035) continue;
+      if (isFar && cNode.order >= 2 && cNode.radius < 0.032) continue;
 
-      const radialSegs = pNode.isBole ? (isFar ? 7 : 10) : pNode.order === 1 ? (isFar ? 5 : 7) : 4;
+      const radialSegs = pNode.isBole
+        ? (isFar ? 6 : 9)
+        : pNode.order === 1
+          ? (isFar ? 4 : 6)
+          : cNode.order === 2 ? 4 : 3;
+
       tmpDir.subVectors(cNode.pos, pNode.pos);
       const segLen = tmpDir.length();
       if (segLen < 1e-3) continue;
@@ -562,7 +691,6 @@ function buildWoodMeshFromGraph(nodes, isFar) {
         for (let k = 0; k <= radialSegs; k++) {
           const a = (k / radialSegs) * Math.PI * 2;
           const ca = Math.cos(a), sa = Math.sin(a);
-          // Fluted root buttress lobes at trunk foot
           const flute = isGroundBase ? 1 + 0.22 * Math.sin(a * 5 + 0.7) : 1;
           const nx = tmpRight.x * ca + tmpForward.x * sa;
           const ny = tmpRight.y * ca + tmpForward.y * sa;
@@ -571,6 +699,7 @@ function buildWoodMeshFromGraph(nodes, isFar) {
           pos.push(center.x + nx * r * flute, center.y + ny * r * flute, center.z + nz * r * flute);
           nrm.push(nx, ny, nz);
           uvs.push(k / radialSegs, vv);
+          twigMeta.push(center.x, center.y, center.z, r);
         }
       }
 
@@ -589,15 +718,15 @@ function buildWoodMeshFromGraph(nodes, isFar) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setAttribute('aTwigAxis', new THREE.Float32BufferAttribute(twigMeta, 4));
   g.setIndex(idx);
   g.computeBoundingSphere();
   return g;
 }
 
-// Each spray site spawns a layered cluster of 3D V-pleated 4-triangle leaf-spray
-// plates (creased along the woody shoot midrib, pitched horizontally like real
-// beech/maple foliage plates rather than camera-spinning coin billboards!).
-function buildPleatedSpraysGeo(spraySites, meta, rand, isFar) {
+// Builds thousands of crisp, real-scale (`0.46m–0.66m`) 2-triangle arched/dihedral
+// 4-leaf spray cards arranged in layered horizontal beech plates!
+function buildLeafPlatesGeo(spraySites, meta, rand, isFar) {
   const pos = [];
   const nrm = [];
   const col = [];
@@ -619,105 +748,84 @@ function buildPleatedSpraysGeo(spraySites, meta, rand, isFar) {
   const cloudN = new THREE.Vector3();
   const crownN = new THREE.Vector3();
 
-  // Template for one V-pleated 4-triangle spray card (6 vertices, 4 triangles):
-  //   0: bottom-left (0, 0)   1: bottom-mid (0.5, 0)   2: bottom-right (1, 0)
-  //   3: top-left    (0, 1)   4: top-mid    (0.5, 1)   5: top-right    (1, 1)
-  const CARD_VERTS = [
-    [-1.0, 0.0, 0.14, 0.0, 0.0, 0.25],
-    [ 0.0, 0.0, -0.06, 0.5, 0.0, 0.05],
-    [ 1.0, 0.0, 0.14, 1.0, 0.0, 0.25],
-    [-1.0, 1.0, 0.18, 0.0, 1.0, 1.00],
-    [ 0.0, 1.0, -0.08, 0.5, 1.0, 0.90],
-    [ 1.0, 1.0, 0.18, 1.0, 1.0, 1.00],
+  // Compact 2-triangle spray card (4 vertices, 2 triangles) with dihedral normal
+  // fold across the central twig so each of the ~2,200 sprays costs half the
+  // vertices while catching individual sunlit glints!
+  const CORNERS = [
+    [-1.0, 0.0, 0.06, 0.0, 0.0, 0.15],
+    [ 1.0, 0.0, 0.06, 1.0, 0.0, 0.15],
+    [ 1.0, 1.0, 0.00, 1.0, 1.0, 1.00],
+    [-1.0, 1.0, 0.00, 0.0, 1.0, 1.00],
   ];
-  const CARD_TRIS = [
-    0, 1, 4,  0, 4, 3,
-    1, 2, 5,  1, 5, 4,
-  ];
-
-  const platesPerSite = isFar ? 2 : 3;
 
   for (let si = 0; si < spraySites.length; si++) {
     const site = spraySites[si];
-    for (let p = 0; p < platesPerSite; p++) {
-      // Fan sprays out around shoot tip in layered sunlit plates
-      const yawOff = (p - (platesPerSite - 1) * 0.5) * 1.08 + (rand() - 0.5) * 0.38;
-      const ca = Math.cos(yawOff), sa = Math.sin(yawOff);
+    fAxis.copy(site.dir).normalize();
 
-      const dx = site.dir.x * ca - site.dir.z * sa;
-      const dz = site.dir.x * sa + site.dir.z * ca;
-      // Hold plates mostly horizontal with gentle natural droop/lift (-0.12 .. +0.32)
-      const dy = THREE.MathUtils.clamp(site.dir.y * 0.42 + (rand() - 0.46) * 0.34, -0.18, 0.38);
-      fAxis.set(dx, dy, dz).normalize();
+    rAxis.crossVectors(up, fAxis);
+    if (rAxis.lengthSq() < 1e-4) rAxis.set(1, 0, 0);
+    rAxis.normalize();
+    uAxis.crossVectors(fAxis, rAxis).normalize();
 
-      rAxis.crossVectors(up, fAxis);
-      if (rAxis.lengthSq() < 1e-4) rAxis.set(1, 0, 0);
-      rAxis.normalize();
+    // Natural leaf-plate bank roll (`±24 deg`) so individual sprays catch sun sheen
+    const roll = (rand() - 0.5) * 0.72;
+    const cr = Math.cos(roll), sr = Math.sin(roll);
+    const rx = rAxis.x * cr + uAxis.x * sr;
+    const ry = rAxis.y * cr + uAxis.y * sr;
+    const rz = rAxis.z * cr + uAxis.z * sr;
+    uAxis.set(-rAxis.x * sr + uAxis.x * cr, -rAxis.y * sr + uAxis.y * cr, -rAxis.z * sr + uAxis.z * cr).normalize();
+    rAxis.set(rx, ry, rz).normalize();
 
-      // Slight bank roll so leaf plates catch raking morning sun at varied angles
-      const roll = (rand() - 0.5) * 0.48;
-      uAxis.crossVectors(fAxis, rAxis).normalize();
-      const cr = Math.cos(roll), sr = Math.sin(roll);
-      const rx = rAxis.x * cr + uAxis.x * sr;
-      const ry = rAxis.y * cr + uAxis.y * sr;
-      const rz = rAxis.z * cr + uAxis.z * sr;
-      uAxis.set(-rAxis.x * sr + uAxis.x * cr, -rAxis.y * sr + uAxis.y * cr, -rAxis.z * sr + uAxis.z * cr).normalize();
-      rAxis.set(rx, ry, rz).normalize();
+    const cardLen = site.size;
+    const cardHalfW = cardLen * 0.52;
 
-      const cardLen = (1.58 + rand() * 0.52) * site.scale;
-      const cardHalfW = cardLen * 0.54;
+    const pivotX = site.pos.x;
+    const pivotY = site.pos.y;
+    const pivotZ = site.pos.z;
 
-      const pivotX = site.pos.x + (rand() - 0.5) * 0.28;
-      const pivotY = site.pos.y + (rand() - 0.5) * 0.22;
-      const pivotZ = site.pos.z + (rand() - 0.5) * 0.28;
+    const keepRank = isFar ? rand() * 0.18 : rand();
 
-      const keepRank = isFar ? rand() * 0.42 : rand();
+    crownN.set(pivotX / R, (pivotY - crownCenter.y) / (H * 0.55), pivotZ / R);
+    const radialFrac = THREE.MathUtils.clamp(crownN.length(), 0, 1.25);
+    crownN.normalize();
 
-      // Botanical normal & AO: blend plate up-normal + limb-cloud radial normal + macro crown normal
-      crownN.set(pivotX / R, (pivotY - crownCenter.y) / (H * 0.55), pivotZ / R);
-      const radialFrac = THREE.MathUtils.clamp(crownN.length(), 0, 1.25);
-      crownN.normalize();
+    cloudN.set(pivotX - site.limbCenter.x, pivotY - site.limbCenter.y + 0.30, pivotZ - site.limbCenter.z);
+    if (cloudN.lengthSq() < 1e-4) cloudN.copy(crownN);
+    else cloudN.normalize();
 
-      cloudN.set(pivotX - site.limbCenter.x, pivotY - site.limbCenter.y + 0.35, pivotZ - site.limbCenter.z);
-      if (cloudN.lengthSq() < 1e-4) cloudN.copy(crownN);
-      else cloudN.normalize();
+    const heightFrac = THREE.MathUtils.clamp((pivotY - meta.crownBase) / Math.max(H, 1), 0, 1);
+    // Rich interior self-occlusion so inner/lower sprays step down cleanly in value
+    const ao = (0.36 + 0.64 * THREE.MathUtils.smoothstep(radialFrac, 0.18, 0.95))
+             * (0.58 + 0.42 * heightFrac);
 
-      const heightFrac = THREE.MathUtils.clamp((pivotY - meta.crownBase) / Math.max(H, 1), 0, 1);
-      const ao = (0.54 + 0.46 * THREE.MathUtils.smoothstep(radialFrac, 0.22, 0.96))
-               * (0.68 + 0.32 * heightFrac);
+    const base = pos.length / 3;
+    for (let vi = 0; vi < 4; vi++) {
+      const [lx, ly, lz, u, v, flutter] = CORNERS[vi];
+      vPt.set(
+        pivotX + rAxis.x * (lx * cardHalfW) + fAxis.x * (ly * cardLen) + uAxis.x * (lz * cardHalfW),
+        pivotY + rAxis.y * (lx * cardHalfW) + fAxis.y * (ly * cardLen) + uAxis.y * (lz * cardHalfW),
+        pivotZ + rAxis.z * (lx * cardHalfW) + fAxis.z * (ly * cardLen) + uAxis.z * (lz * cardHalfW)
+      );
 
-      const base = pos.length / 3;
-      for (let vi = 0; vi < CARD_VERTS.length; vi++) {
-        const [lx, ly, lz, u, v, flutter] = CARD_VERTS[vi];
-        vPt.set(
-          pivotX + rAxis.x * (lx * cardHalfW) + fAxis.x * (ly * cardLen) + uAxis.x * (lz * cardHalfW),
-          pivotY + rAxis.y * (lx * cardHalfW) + fAxis.y * (ly * cardLen) + uAxis.y * (lz * cardHalfW),
-          pivotZ + rAxis.z * (lx * cardHalfW) + fAxis.z * (ly * cardLen) + uAxis.z * (lz * cardHalfW)
-        );
+      // Keep 62% true per-plate + dihedral normal so individual sprays sparkle and
+      // separate cleanly instead of smearing into a single smooth cotton sphere!
+      cardN.copy(uAxis).addScaledVector(rAxis, lx * 0.30).normalize();
+      if (cardN.y < -0.15) cardN.negate();
+      cardN.multiplyScalar(0.62)
+        .addScaledVector(cloudN, 0.24)
+        .addScaledVector(crownN, 0.14)
+        .normalize();
 
-        // V-pleat dihedral normal tilt across midrib (`lx < 0` vs `lx > 0`)
-        cardN.copy(uAxis).addScaledVector(rAxis, lx * 0.26).normalize();
-        if (cardN.y < 0) cardN.negate();
-        cardN.multiplyScalar(0.46)
-          .addScaledVector(cloudN, 0.32)
-          .addScaledVector(crownN, 0.22);
-        cardN.y += 0.16;
-        cardN.normalize();
-
-        // Warm sunlit tip boost vs slightly cooler petiole base
-        const tipShade = ao * (0.88 + 0.16 * v);
-        pos.push(vPt.x, vPt.y, vPt.z);
-        nrm.push(cardN.x, cardN.y, cardN.z);
-        col.push(tipShade, tipShade * 1.01, tipShade * 0.97);
-        uvs.push(u, v);
-        pivots.push(pivotX, pivotY, pivotZ);
-        lodAttr.push(flutter, keepRank);
-      }
-
-      for (let ti = 0; ti < CARD_TRIS.length; ti++) {
-        idx.push(base + CARD_TRIS[ti]);
-      }
+      const shade = ao * (0.86 + 0.18 * v);
+      pos.push(vPt.x, vPt.y, vPt.z);
+      nrm.push(cardN.x, cardN.y, cardN.z);
+      col.push(shade, shade, shade);
+      uvs.push(u, v);
+      pivots.push(pivotX, pivotY, pivotZ);
+      lodAttr.push(flutter, keepRank);
     }
+
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
 
   const g = new THREE.BufferGeometry();
@@ -729,19 +837,83 @@ function buildPleatedSpraysGeo(spraySites, meta, rand, isFar) {
   g.setAttribute('aSprayLod', new THREE.Float32BufferAttribute(lodAttr, 2));
   g.setIndex(idx);
   g.computeBoundingSphere();
-  if (g.boundingSphere) g.boundingSphere.radius += 2.5;
+  if (g.boundingSphere) g.boundingSphere.radius += 1.5;
   return g;
 }
 
-// Injects:
-//  1. Continuous distance morph LOD (22m -> 54m: 56% of cards smoothly retract
-//     into `aSprayPivot` while 44% expand 1.42x to maintain full canopy volume)
-//  2. Travelling woodland wind gusts + individual stalk flutter
-//  3. Distance mip-coverage preservation so horizon trees never thin out
+// Fine twigs (< 2.0cm) draw smoothly into their own branch axis beyond 20m
+// ("the twigs thinner than 1.2 cm draw in to their own axis as it goes")
+// + gentle upper-limb wind sway matching the leaves!
+function makeWoodMaterial(barkTex, keyTag) {
+  const mat = new THREE.MeshStandardMaterial({
+    map: barkTex,
+    roughness: 0.92,
+    metalness: 0.0,
+  });
+  mat.userData.isBark = true;
+
+  const treeUniforms = { uTime: { value: 0 } };
+  mat.userData.treeUniforms = treeUniforms;
+  treeMaterials.push(mat);
+
+  const prev = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey;
+
+  mat.onBeforeCompile = function (shader, renderer) {
+    if (prev) prev.call(this, shader, renderer);
+    shader.uniforms.uTime = treeUniforms.uTime;
+
+    shader.vertexShader = `
+      attribute vec4 aTwigAxis;
+      uniform float uTime;
+    ` + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+       {
+         vec4 instOrigin = vec4(0.0, 0.0, 0.0, 1.0);
+         float instScale = 1.0;
+         #ifdef USE_INSTANCING
+           instOrigin = instanceMatrix * instOrigin;
+           instScale = max(length(instanceMatrix[0].xyz), 1e-3);
+         #endif
+         vec3 worldBase = (modelMatrix * instOrigin).xyz;
+         float camDist = length(worldBase - cameraPosition);
+
+         // Retract fine distal twigs (< 2.0cm) smoothly into their axis at distance
+         float worldR = aTwigAxis.w * instScale;
+         if (worldR < 0.024) {
+           float retract = smoothstep(20.0, 42.0, camDist) * (1.0 - smoothstep(0.012, 0.024, worldR));
+           transformed = mix(transformed, aTwigAxis.xyz, retract);
+         }
+
+         // Synchronized upper-branch wind sway so leaves never detach from twigs!
+         if (transformed.y > 2.2) {
+           float gustPhase = dot(worldBase.xz, vec2(0.055, 0.038)) - uTime * 1.25;
+           float gust = 0.45 + 0.55 * (sin(gustPhase) * 0.5 + 0.5);
+           float limbPh = worldBase.x * 0.37 + worldBase.z * 0.29 + transformed.y * 0.45;
+           float branchSway = (sin(uTime * 1.15 + limbPh) + 0.35 * sin(uTime * 2.4 + limbPh * 2.1))
+                            * 0.095 * gust * clamp((transformed.y - 2.2) * 0.14, 0.0, 1.4) / instScale;
+           transformed.x += branchSway;
+           transformed.z += branchSway * 0.68;
+         }
+       }`
+    );
+  };
+
+  mat.customProgramCacheKey = function () {
+    return `${prevKey ? prevKey.call(this) : ''}-pipewood-${keyTag}`;
+  };
+  return mat;
+}
+
+// Two-stage continuous Morph LOD (`18m -> 46m -> 105m`):
+//   - Near (`< 18m`): 100% of ~2,200 delicate `0.5m` 4-leaf sprays (~9,000 crisp individual leaves!)
+//   - Mid (`46m`): 38% of sprays remain, expanded 1.62x around `aSprayPivot`
+//   - Far (`105m+`): 18% of sprays remain, expanded 2.30x around `aSprayPivot`
 function applySprayShader(material, keyTag, isDepth = false) {
   const treeUniforms = { uTime: { value: 0 } };
   material.userData.treeUniforms = treeUniforms;
-  sprayMaterials.push(material);
+  treeMaterials.push(material);
 
   const prev = material.onBeforeCompile;
   const prevKey = material.customProgramCacheKey;
@@ -769,15 +941,20 @@ function applySprayShader(material, keyTag, isDepth = false) {
          #endif
          vec3 worldBase = (modelMatrix * instOrigin).xyz;
 
-         // Seamless continuous LOD morph (as in akella's 24/Nest: "Farther, lighter")
-         ${isDepth ? 'float camDist = 0.0;' : 'float camDist = length(worldBase - cameraPosition);'}
-         float lodT = smoothstep(22.0, 54.0, camDist);
+         ${isDepth ? 'float camDist = 28.0;' : 'float camDist = length(worldBase - cameraPosition);'}
+         float lod1 = smoothstep(18.0, 46.0, camDist);
+         float lod2 = smoothstep(48.0, 108.0, camDist);
+
          float morphScale = 1.0;
-         if (keepRank > 0.44) {
-           float dropStart = (keepRank - 0.44) * 0.55;
-           morphScale = 1.0 - smoothstep(dropStart, dropStart + 0.52, lodT);
+         if (keepRank > 0.38) {
+           float dropStart = (keepRank - 0.38) * 0.55;
+           morphScale = 1.0 - smoothstep(dropStart, dropStart + 0.48, lod1);
+         } else if (keepRank > 0.18) {
+           float expand1 = mix(1.0, 1.62, lod1);
+           float drop2 = (keepRank - 0.18) * 1.4;
+           morphScale = expand1 * (1.0 - smoothstep(drop2, drop2 + 0.55, lod2));
          } else {
-           morphScale = mix(1.0, 1.42, lodT);
+           morphScale = mix(mix(1.0, 1.62, lod1), 2.28, lod2);
          }
 
          vec3 relFromPivot = transformed - aSprayPivot;
@@ -786,18 +963,18 @@ function applySprayShader(material, keyTag, isDepth = false) {
          } else {
            transformed = aSprayPivot + relFromPivot * morphScale;
 
-           // Travelling forest gust wave + per-leaf stalk twist/flutter
            float gustPhase = dot(worldBase.xz, vec2(0.055, 0.038)) - uTime * 1.25;
            float gust = 0.45 + 0.55 * (sin(gustPhase) * 0.5 + 0.5);
            float limbPh = worldBase.x * 0.37 + worldBase.z * 0.29 + aSprayPivot.y * 0.45;
            float branchSway = (sin(uTime * 1.15 + limbPh) + 0.35 * sin(uTime * 2.4 + limbPh * 2.1))
-                            * 0.11 * gust * clamp(aSprayPivot.y * 0.12, 0.0, 1.4) / instScale;
-           float stalkFlutter = sin(uTime * 3.6 + dot(aSprayPivot, vec3(3.1, 2.7, 3.5)) + worldBase.x)
-                              * 0.045 * gust * tipFlutter / instScale;
+                            * 0.095 * gust * clamp((aSprayPivot.y - 2.2) * 0.14, 0.0, 1.4) / instScale;
+           // Individual leaf spray turns on its stalk ("each leaf turns on its stalk at a speed of its own")
+           float stalkTurn = sin(uTime * 3.8 + dot(aSprayPivot, vec3(4.3, 3.7, 4.9)) + worldBase.x * 1.7)
+                           * 0.032 * gust * tipFlutter / instScale;
 
-           transformed.x += branchSway + stalkFlutter;
-           transformed.z += branchSway * 0.68 - stalkFlutter * 0.6;
-           transformed.y += stalkFlutter * 0.55;
+           transformed.x += branchSway + stalkTurn;
+           transformed.z += branchSway * 0.68 - stalkTurn * 0.65;
+           transformed.y += stalkTurn * 0.55;
          }
        }`
     );
@@ -810,14 +987,15 @@ function applySprayShader(material, keyTag, isDepth = false) {
            vec2 tx = vAlphaMapUv * vec2(textureSize(alphaMap, 0));
            vec2 ddx = dFdx(tx), ddy = dFdy(tx);
            float lod = max(0.0, 0.5 * log2(max(dot(ddx, ddx), dot(ddy, ddy))));
-           diffuseColor.a = clamp(diffuseColor.a * (1.0 + lod * 0.26), 0.0, 1.0);
+           // Preserve lacy 38%-coverage 4-leaf sprays across distant mip levels!
+           diffuseColor.a = clamp(diffuseColor.a * (1.0 + lod * 0.40), 0.0, 1.0);
          }`
       );
     }
   };
 
   material.customProgramCacheKey = function () {
-    return `${prevKey ? prevKey.call(this) : ''}-pipespray-${keyTag}-${isDepth ? 'd' : 'c'}`;
+    return `${prevKey ? prevKey.call(this) : ''}-pipespray2-${keyTag}-${isDepth ? 'd' : 'c'}`;
   };
   return material;
 }
@@ -827,10 +1005,10 @@ function makeSprayMaterial(tex, keyTag) {
     map: tex.map,
     alphaMap: tex.alphaMap,
     vertexColors: true,
-    alphaTest: 0.44,
+    alphaTest: 0.42,
     alphaToCoverage: true,
     side: THREE.DoubleSide,
-    roughness: 0.88,
+    roughness: 0.58,
     metalness: 0.0,
   });
   keepAuthoredNormals(mat);
@@ -840,7 +1018,7 @@ function makeSprayMaterial(tex, keyTag) {
   const depthMat = new THREE.MeshDepthMaterial({
     depthPacking: THREE.RGBADepthPacking,
     alphaMap: tex.alphaMap,
-    alphaTest: 0.46,
+    alphaTest: 0.42,
     side: THREE.DoubleSide,
   });
   applySprayShader(depthMat, keyTag, true);

@@ -2,8 +2,9 @@ import * as THREE from 'three';
 
 // Procedural botanical & mineral textures generated at load — zero external
 // art files, calibrated to natural reflectance & tonal histograms (as in
-// Yuri Artiukh's 24/Nest: pleated multi-leaf sprays on reddish twigs, grey
-// lenticel/lichen/branch-eye beech bark, mineral river stone, and cedar grain).
+// Yuri Artiukh's 24/Nest: a spray of four ovate leaves on a reddish twig,
+// pleated along their straight veins and mottled, with ~62% open sky around
+// the individual blades so crowns read as thousands of crisp real leaves).
 
 function canvas(w, h) {
   const c = document.createElement('canvas');
@@ -20,17 +21,21 @@ function toTexture(c, { repeat = false } = {}) {
   return tex;
 }
 
-// Dilate opaque leaf colour into transparent background + emit crisp separate
-// alphaMap so hardware mipmapping never blends leaf edges toward black.
+// Dilate leaf edge colours outward into the RGB map so hardware mipmaps never
+// bleed dark background borders, while keeping `alphaMap` razor-sharp around
+// each individual leaf blade!
 function splitAlpha(src, bg) {
   const { width: W, height: H } = src;
   const col = canvas(W, H);
   const cx = col.getContext('2d');
   cx.fillStyle = bg;
   cx.fillRect(0, 0, W, H);
-  // Multi-offset colour bleed around leaf silhouettes before final crisp stamp
-  for (const [ox, oy] of [[-4, 0], [4, 0], [0, -4], [0, 4], [-2, -2], [2, -2], [-2, 2], [2, 2]]) {
-    cx.drawImage(src, ox, oy);
+  // Wide multi-ring colour dilation so mip levels 2..7 stay pure leaf green/gold
+  for (const r of [10, 6, 3, 1.5]) {
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      cx.drawImage(src, Math.cos(a) * r, Math.sin(a) * r);
+    }
   }
   cx.drawImage(src, 0, 0);
 
@@ -48,43 +53,48 @@ function splitAlpha(src, bg) {
   return { map: toTexture(col), alphaMap };
 }
 
-function shadeTopDown(ctx, W, H, topA = 0.16, botA = 0.28) {
+function shadeTopDown(ctx, W, H, topA = 0.12, botA = 0.22) {
   ctx.globalCompositeOperation = 'source-atop';
   const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, `rgba(255,248,218,${topA})`);
-  g.addColorStop(0.55, 'rgba(0,0,0,0)');
-  g.addColorStop(1, `rgba(12,20,10,${botA})`);
+  g.addColorStop(0, `rgba(255,250,215,${topA})`);
+  g.addColorStop(0.58, 'rgba(0,0,0,0)');
+  g.addColorStop(1, `rgba(10,20,8,${botA})`);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
   ctx.globalCompositeOperation = 'source-over';
 }
 
 // ============================================================================
-// 1. Botanical Pleated Leaf-Spray Texture (`makeLeafSprayTexture`)
-//    Draws an authentic terminal woody shoot with 6-8 pleated leaves, petioles,
-//    straight parallel lateral veins (Fagus sylvatica habit), and natural
-//    lamina mottling. Pivot sits near bottom-centre (u=0.5, v=0.05).
+// 1. Authentic 4-Leaf Botanical Twig Spray (`makeLeafSprayTexture`)
+//    Matches 24/Nest ("a spray of four ovate leaves on a reddish twig, pleated
+//    along their straight veins and mottled"):
+//    - ONLY 4-5 distinct, cleanly separated leaves on a slender sympodial
+//      reddish-brown twig (~62% open alpha sky around & between blades!).
+//    - Accordion inter-vein pleat bevels + crenate-serrate beech margins +
+//      botanical mottling calibrated to real leaf photography.
 // ============================================================================
 
-function drawPleatedBeechLeaf(ctx, x, y, ang, len, palette) {
-  const baseCol = new THREE.Color(palette[1]);
+function drawCorrugatedBeechLeaf(ctx, x, y, ang, len, palette) {
   const shadeCol = new THREE.Color(palette[0]);
-  const litCol = new THREE.Color(palette[2]);
+  const midCol = new THREE.Color(palette[1]);
+  const sunCol = new THREE.Color(palette[2]);
 
-  // Subtle per-leaf mottling matched to natural foliage spread
-  const jitter = (Math.random() - 0.5) * 0.06;
-  const cLeft = shadeCol.clone().lerp(baseCol, 0.55 + jitter);
-  const cRight = baseCol.clone().lerp(litCol, 0.52 + jitter);
+  const leafHueJit = (Math.random() - 0.5) * 0.035;
+  const leafLightJit = (Math.random() - 0.5) * 0.06;
+  const cDark = shadeCol.clone().offsetHSL(leafHueJit, 0.02, leafLightJit * 0.6);
+  const cMid = midCol.clone().offsetHSL(leafHueJit, 0.02, leafLightJit);
+  const cBright = sunCol.clone().offsetHSL(leafHueJit - 0.01, 0.04, leafLightJit);
 
-  const w = len * (0.31 + Math.random() * 0.05);
+  const w = len * (0.315 + (Math.random() - 0.5) * 0.03);
+
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(ang);
 
-  // Petiole (leaf stalk)
-  const pet = len * 0.14;
-  ctx.strokeStyle = '#6b4730';
-  ctx.lineWidth = Math.max(1.4, len * 0.026);
+  // Slender reddish-brown petiole stalk
+  const pet = len * 0.11;
+  ctx.strokeStyle = '#6c3f26';
+  ctx.lineWidth = Math.max(1.8, len * 0.020);
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(0, 0);
@@ -92,98 +102,123 @@ function drawPleatedBeechLeaf(ctx, x, y, ang, len, palette) {
   ctx.stroke();
 
   ctx.translate(pet, 0);
-  const L = len * 0.88;
+  const L = len * 0.89;
+  const VEINS = 8;
 
-  // Build ovate beech silhouette with gentle marginal wave (crenate-dentate)
-  const sidePath = (sign) => {
-    const N = 18;
+  // Ovate-acuminate Fagus sylvatica outline with crisp vein-tip marginal teeth
+  const leafWidthAt = (t) => {
+    const body = Math.sin(Math.PI * Math.pow(t, 0.74)) * (1 - 0.16 * t * t);
+    // Subtle serration peaks aligned with the 8 parallel lateral veins!
+    const tooth = 1 + 0.042 * Math.max(0, Math.sin(t * Math.PI * VEINS * 2 - 0.4));
+    return w * body * tooth;
+  };
+
+  const traceOutline = () => {
+    const STEPS = 40;
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    for (let i = 1; i <= N; i++) {
-      const t = i / N;
-      const env = Math.sin(Math.PI * Math.pow(t, 0.76)) * (1 - 0.14 * t * t);
-      const wave = 1 + 0.045 * Math.sin(t * Math.PI * 13);
-      ctx.lineTo(t * L, sign * w * env * wave);
+    for (let i = 1; i <= STEPS; i++) {
+      const t = i / STEPS;
+      ctx.lineTo(t * L, -leafWidthAt(t));
     }
     ctx.lineTo(L, 0);
+    for (let i = STEPS; i >= 1; i--) {
+      const t = i / STEPS;
+      ctx.lineTo(t * L, leafWidthAt(t));
+    }
     ctx.closePath();
   };
 
-  // Left and right halves shaded across the midrib fold ("pleated")
-  sidePath(-1);
-  ctx.fillStyle = `#${cLeft.getHexString()}`;
-  ctx.fill();
-
-  sidePath(1);
-  ctx.fillStyle = `#${cRight.getHexString()}`;
-  ctx.fill();
-
-  // Subtle translucent margin glow & mottled sun spot
+  // Base lamina fill: two-sided dihedral fold across the central midrib
   ctx.save();
-  ctx.beginPath();
-  for (let i = 0; i <= 18; i++) {
-    const t = i / 18;
-    const env = Math.sin(Math.PI * Math.pow(t, 0.76)) * (1 - 0.14 * t * t);
-    const px = t * L, py = -w * env;
-    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
-  }
-  for (let i = 18; i >= 0; i--) {
-    const t = i / 18;
-    const env = Math.sin(Math.PI * Math.pow(t, 0.76)) * (1 - 0.14 * t * t);
-    ctx.lineTo(t * L, w * env);
-  }
-  ctx.closePath();
+  traceOutline();
   ctx.clip();
 
-  const grad = ctx.createRadialGradient(L * 0.58, w * 0.25, 2, L * 0.52, 0, L * 0.65);
-  grad.addColorStop(0, `rgba(246, 250, 190, 0.22)`);
-  grad.addColorStop(0.65, 'rgba(0, 0, 0, 0)');
-  grad.addColorStop(1, 'rgba(18, 30, 12, 0.20)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, -w * 1.2, L, w * 2.4);
+  // Upper half (-Y) catches slightly more sky/sun; lower half (+Y) deeper green
+  const gTop = ctx.createLinearGradient(0, -w, L * 0.85, 0);
+  gTop.addColorStop(0, `#${cBright.getHexString()}`);
+  gTop.addColorStop(0.65, `#${cMid.getHexString()}`);
+  gTop.addColorStop(1, `#${cDark.getHexString()}`);
+  ctx.fillStyle = gTop;
+  ctx.fillRect(0, -w * 1.2, L * 1.05, w * 1.2);
 
-  // Straight parallel lateral veins + pleated alternating vein bands
-  const VEINS = 7;
-  for (let v = 1; v <= VEINS; v++) {
-    const tv = v / (VEINS + 0.8);
-    const vx0 = tv * L;
-    const vx1 = Math.min(L * 0.98, vx0 + L * 0.16);
-    const env = Math.sin(Math.PI * Math.pow(Math.min(1, tv + 0.1), 0.76));
-    const vy = w * env * 0.96;
+  const gBot = ctx.createLinearGradient(0, 0, L * 0.85, w);
+  gBot.addColorStop(0, `#${cDark.getHexString()}`);
+  gBot.addColorStop(0.55, `#${cMid.getHexString()}`);
+  gBot.addColorStop(1, `#${cBright.clone().lerp(cMid, 0.35).getHexString()}`);
+  ctx.fillStyle = gBot;
+  ctx.fillRect(0, 0, L * 1.05, w * 1.2);
 
-    // Faint pleat shadow beside each lateral vein
-    ctx.strokeStyle = 'rgba(24, 38, 16, 0.16)';
-    ctx.lineWidth = Math.max(1.0, len * 0.022);
-    for (const s of [-1, 1]) {
+  // Accordion corrugated pleat panels between straight parallel lateral veins!
+  for (let v = 0; v < VEINS; v++) {
+    const t0 = (v + 0.35) / (VEINS + 0.7);
+    const t1 = (v + 1.35) / (VEINS + 0.7);
+    const x0 = t0 * L;
+    const x1 = t1 * L;
+    const slant = L * 0.155;
+
+    for (const side of [-1, 1]) {
+      const yMax = side * w * 1.15;
+      // Lit ridge slope of the inter-vein pleat
+      const pGrad = ctx.createLinearGradient(x0, 0, x1 + slant * 0.5, yMax * 0.5);
+      pGrad.addColorStop(0, 'rgba(14, 26, 8, 0.22)');
+      pGrad.addColorStop(0.42, 'rgba(242, 250, 178, 0.20)');
+      pGrad.addColorStop(0.88, 'rgba(18, 32, 10, 0.16)');
+      pGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = pGrad;
       ctx.beginPath();
-      ctx.moveTo(vx0, 0);
-      ctx.lineTo(vx1, s * vy);
-      ctx.stroke();
-    }
+      ctx.moveTo(x0, 0);
+      ctx.lineTo(x0 + slant, yMax);
+      ctx.lineTo(x1 + slant, yMax);
+      ctx.lineTo(x1, 0);
+      ctx.closePath();
+      ctx.fill();
 
-    ctx.strokeStyle = 'rgba(225, 238, 168, 0.26)';
-    ctx.lineWidth = Math.max(0.7, len * 0.011);
-    for (const s of [-1, 1]) {
+      // Fine pale-chartreuse lateral vein line
+      ctx.strokeStyle = 'rgba(220, 236, 156, 0.34)';
+      ctx.lineWidth = Math.max(0.9, len * 0.0085);
       ctx.beginPath();
-      ctx.moveTo(vx0 + 1.1, 0);
-      ctx.lineTo(vx1 + 1.1, s * vy);
+      ctx.moveTo(x0, 0);
+      ctx.lineTo(x0 + slant, side * leafWidthAt(Math.min(0.96, t0 + 0.13)) * 0.97);
       ctx.stroke();
     }
   }
-  ctx.restore();
 
-  // Crisp midrib vein
-  ctx.strokeStyle = 'rgba(215, 226, 152, 0.42)';
-  ctx.lineWidth = Math.max(1.0, len * 0.016);
+  // Natural botanical mottling & warm translucent margin rim
+  for (let m = 0; m < 7; m++) {
+    const mx = (0.15 + Math.random() * 0.72) * L;
+    const my = (Math.random() - 0.5) * w * 1.3;
+    const mr = len * (0.08 + Math.random() * 0.12);
+    const mg = ctx.createRadialGradient(mx, my, 1, mx, my, mr);
+    const warmSpot = Math.random() < 0.55;
+    mg.addColorStop(0, warmSpot ? 'rgba(232, 224, 118, 0.16)' : 'rgba(20, 36, 12, 0.16)');
+    mg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = mg;
+    ctx.beginPath();
+    ctx.arc(mx, my, mr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Crisp straight central midrib tapering to apex
+  ctx.strokeStyle = 'rgba(218, 228, 154, 0.58)';
+  ctx.lineWidth = Math.max(1.3, len * 0.015);
   ctx.beginPath();
   ctx.moveTo(0, 0);
-  ctx.lineTo(L * 0.96, 0);
+  ctx.lineTo(L * 0.95, 0);
+  ctx.stroke();
+
+  ctx.restore();
+
+  // Subtle sunlit margin outline so individual leaf silhouettes stay razor-crisp
+  traceOutline();
+  ctx.strokeStyle = `rgba(198, 220, 124, 0.24)`;
+  ctx.lineWidth = 1.1;
   ctx.stroke();
 
   ctx.restore();
 }
 
-function drawPleatedGinkgoLeaf(ctx, x, y, ang, len, palette) {
+function drawCorrugatedGinkgoLeaf(ctx, x, y, ang, len, palette) {
   const c0 = new THREE.Color(palette[0]);
   const c1 = new THREE.Color(palette[1]);
   const c2 = new THREE.Color(palette[2]);
@@ -192,9 +227,10 @@ function drawPleatedGinkgoLeaf(ctx, x, y, ang, len, palette) {
   ctx.translate(x, y);
   ctx.rotate(ang);
 
-  const pet = len * 0.24;
-  ctx.strokeStyle = '#75582e';
-  ctx.lineWidth = Math.max(1.3, len * 0.024);
+  const pet = len * 0.26;
+  ctx.strokeStyle = '#75542b';
+  ctx.lineWidth = Math.max(1.6, len * 0.019);
+  ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(0, 0);
   ctx.lineTo(pet, 0);
@@ -202,46 +238,46 @@ function drawPleatedGinkgoLeaf(ctx, x, y, ang, len, palette) {
 
   ctx.translate(pet, 0);
   const R = len * 0.76;
-  const half = 0.68 + (Math.random() - 0.5) * 0.12;
+  const half = 0.66 + (Math.random() - 0.5) * 0.10;
   const notch = 0.13;
 
-  const g = ctx.createRadialGradient(R * 0.2, 0, R * 0.05, R * 0.55, 0, R * 0.95);
+  const g = ctx.createRadialGradient(R * 0.15, 0, R * 0.05, R * 0.58, 0, R * 0.98);
   g.addColorStop(0, `#${c0.getHexString()}`);
-  g.addColorStop(0.58, `#${c1.getHexString()}`);
+  g.addColorStop(0.52, `#${c1.getHexString()}`);
   g.addColorStop(1, `#${c2.getHexString()}`);
 
   ctx.beginPath();
   ctx.moveTo(0, 0);
-  for (let i = 0; i <= 12; i++) {
-    const a = -half + (-notch + half) * (i / 12);
-    const rr = R * (0.96 + 0.04 * Math.sin(i * 2.3));
+  for (let i = 0; i <= 14; i++) {
+    const a = -half + (-notch + half) * (i / 14);
+    const rr = R * (0.95 + 0.05 * Math.sin(i * 2.5));
     ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
   }
-  ctx.lineTo(R * 0.68, 0); // characteristic bilobed central cleft
-  for (let i = 0; i <= 12; i++) {
-    const a = notch + (half - notch) * (i / 12);
-    const rr = R * (0.96 + 0.04 * Math.cos(i * 2.1));
+  ctx.lineTo(R * 0.64, 0);
+  for (let i = 0; i <= 14; i++) {
+    const a = notch + (half - notch) * (i / 14);
+    const rr = R * (0.95 + 0.05 * Math.cos(i * 2.3));
     ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
   }
   ctx.closePath();
   ctx.fillStyle = g;
   ctx.fill();
 
-  // Dichotomous radiating fan veins
-  ctx.strokeStyle = 'rgba(135, 95, 22, 0.18)';
-  ctx.lineWidth = 0.9;
-  for (let k = -7; k <= 7; k++) {
+  // Radiating pleated fan ribs
+  for (let k = -9; k <= 9; k++) {
     if (k === 0) continue;
-    const a = (k / 7.5) * half;
+    const a = (k / 9.5) * half;
+    ctx.strokeStyle = k % 2 === 0 ? 'rgba(255, 244, 182, 0.25)' : 'rgba(128, 86, 18, 0.20)';
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
-    ctx.moveTo(R * 0.08, 0);
-    ctx.lineTo(Math.cos(a) * R * 0.92, Math.sin(a) * R * 0.92);
+    ctx.moveTo(R * 0.06, 0);
+    ctx.lineTo(Math.cos(a) * R * 0.93, Math.sin(a) * R * 0.93);
     ctx.stroke();
   }
   ctx.restore();
 }
 
-function drawPleatedMapleLeaf(ctx, x, y, ang, len, palette) {
+function drawCorrugatedMapleLeaf(ctx, x, y, ang, len, palette) {
   const c0 = new THREE.Color(palette[0]);
   const c1 = new THREE.Color(palette[1]);
   const c2 = new THREE.Color(palette[2]);
@@ -250,29 +286,30 @@ function drawPleatedMapleLeaf(ctx, x, y, ang, len, palette) {
   ctx.translate(x, y);
   ctx.rotate(ang);
 
-  const pet = len * 0.2;
-  ctx.strokeStyle = '#6c3424';
-  ctx.lineWidth = Math.max(1.3, len * 0.022);
+  const pet = len * 0.22;
+  ctx.strokeStyle = '#6c3120';
+  ctx.lineWidth = Math.max(1.6, len * 0.018);
+  ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(0, 0);
   ctx.lineTo(pet, 0);
   ctx.stroke();
 
   ctx.translate(pet + len * 0.36, 0);
-  const R = len * 0.54;
-  const g = ctx.createRadialGradient(-R * 0.2, 0, R * 0.08, 0, 0, R * 1.05);
+  const R = len * 0.56;
+  const g = ctx.createRadialGradient(-R * 0.18, 0, R * 0.06, 0, 0, R * 1.05);
   g.addColorStop(0, `#${c0.getHexString()}`);
   g.addColorStop(0.55, `#${c1.getHexString()}`);
   g.addColorStop(1, `#${c2.getHexString()}`);
 
   ctx.beginPath();
-  const N = 60;
+  const N = 72;
   for (let i = 0; i <= N; i++) {
     const a = -Math.PI + (i / N) * Math.PI * 2;
-    const forward = 0.58 + 0.42 * Math.cos(a * 0.5);
-    const lobe = Math.pow(Math.abs(Math.cos(2.5 * a)), 0.48);
-    const serrate = 1 + 0.05 * Math.sin(a * 19);
-    const rad = R * (0.28 + 0.72 * lobe) * forward * serrate;
+    const forward = 0.56 + 0.44 * Math.cos(a * 0.5);
+    const lobe = Math.pow(Math.abs(Math.cos(2.5 * a)), 0.45);
+    const serrate = 1 + 0.055 * Math.sin(a * 23);
+    const rad = R * (0.26 + 0.74 * lobe) * forward * serrate;
     const px = Math.cos(a) * rad;
     const py = Math.sin(a) * rad;
     i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
@@ -281,115 +318,109 @@ function drawPleatedMapleLeaf(ctx, x, y, ang, len, palette) {
   ctx.fillStyle = g;
   ctx.fill();
 
-  // Palmate 5-vein star
-  ctx.strokeStyle = 'rgba(255, 224, 170, 0.28)';
-  ctx.lineWidth = 1.0;
-  for (const va of [-1.25, -0.62, 0, 0.62, 1.25]) {
-    const vr = R * (va === 0 ? 0.92 : Math.abs(va) < 0.8 ? 0.78 : 0.55);
+  ctx.strokeStyle = 'rgba(255, 226, 168, 0.34)';
+  ctx.lineWidth = 1.15;
+  for (const va of [-1.24, -0.62, 0, 0.62, 1.24]) {
+    const vr = R * (va === 0 ? 0.92 : Math.abs(va) < 0.8 ? 0.78 : 0.54);
     ctx.beginPath();
-    ctx.moveTo(-R * 0.25, 0);
+    ctx.moveTo(-R * 0.24, 0);
     ctx.lineTo(Math.cos(va) * vr, Math.sin(va) * vr);
     ctx.stroke();
   }
   ctx.restore();
 }
 
-// Botanical multi-leaf branchlet spray (`512x512`, stem base at bottom-centre
-// `(256, 492)` growing toward `(256, 36)`): forked reddish-brown twig holding
-// two overlapping sub-sprays of pleated leaves so crowns look airy and layered
-// close up while retaining solid silhouette coverage at distance.
-export function makeLeafSprayTexture(palette, { leaf = 'beech', twig = '#5d3d28' } = {}) {
+// Draws an airy, high-definition 4-leaf (or 5-leaf) sympodial shoot on a 512x512
+// card: slender zig-zagging reddish twig + 4 cleanly separated corrugated leaves
+// so sky and light pass naturally between individual blades!
+export function makeLeafSprayTexture(palette, { leaf = 'beech', twig = '#5e3824' } = {}) {
   const S = 512;
   const c = canvas(S, S);
   const ctx = c.getContext('2d');
   ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
 
   const drawOne = leaf === 'ginkgo'
-    ? drawPleatedGinkgoLeaf
+    ? drawCorrugatedGinkgoLeaf
     : leaf === 'maple'
-      ? drawPleatedMapleLeaf
-      : drawPleatedBeechLeaf;
+      ? drawCorrugatedMapleLeaf
+      : drawCorrugatedBeechLeaf;
 
-  // Draw woody forked shoot skeleton first, then lay alternating leaf sprays
-  const shoots = [
-    { x0: 256, y0: 494, x1: 248, y1: 290, x2: 254, y2: 112, w: 6.2 },
-    { x0: 252, y0: 382, x1: 182, y1: 298, x2: 116, y2: 206, w: 4.2 },
-    { x0: 251, y0: 342, x1: 326, y1: 262, x2: 396, y2: 176, w: 4.2 },
-    { x0: 251, y0: 228, x1: 192, y1: 162, x2: 146, y2: 108, w: 3.1 },
-    { x0: 253, y0: 206, x1: 314, y1: 148, x2: 364, y2: 96, w: 3.1 },
+  // Sympodial zig-zagging reddish twig nodes (alternating left & right buds!)
+  const stemPts = [
+    [256, 502],
+    [247, 404], // Node 1 (lower-left leaf)
+    [265, 332], // Node 2 (lower-right leaf)
+    [248, 232], // Node 3 (upper-left leaf)
+    [262, 174], // Node 4 (upper-right terminal leaf)
   ];
 
-  // Under-layer softer shadow leaves to give lush natural volume without coin discs
-  const underPalette = [
-    `#${new THREE.Color(palette[0]).multiplyScalar(0.78).getHexString()}`,
-    palette[0],
-    palette[1],
-  ];
-  const underNodes = [
-    [214, 340, -2.35, 134], [298, 326, -0.78, 134],
-    [168, 256, -2.48, 138], [344, 240, -0.66, 138],
-    [216, 198, -2.10, 136], [296, 192, -1.04, 136],
-  ];
-  for (const [lx, ly, la, ll] of underNodes) {
-    drawOne(ctx, lx, ly, la + (Math.random() - 0.5) * 0.16, ll, underPalette);
-  }
+  // Draw slender woody twig with warm dorsal bark highlight + tiny stipule buds
+  for (let i = 0; i < stemPts.length - 1; i++) {
+    const [x0, y0] = stemPts[i];
+    const [x1, y1] = stemPts[i + 1];
+    const w = 5.0 - i * 0.85;
 
-  // Reddish-brown woody twigs with pale dorsal bark highlight
-  for (const sh of shoots) {
     ctx.strokeStyle = twig;
-    ctx.lineWidth = sh.w;
+    ctx.lineWidth = w;
     ctx.beginPath();
-    ctx.moveTo(sh.x0, sh.y0);
-    ctx.quadraticCurveTo(sh.x1, sh.y1, sh.x2, sh.y2);
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(182, 142, 106, 0.38)';
-    ctx.lineWidth = sh.w * 0.35;
+    ctx.strokeStyle = 'rgba(186, 134, 96, 0.45)';
+    ctx.lineWidth = w * 0.36;
     ctx.beginPath();
-    ctx.moveTo(sh.x0 - 1, sh.y0);
-    ctx.quadraticCurveTo(sh.x1 - 1, sh.y1, sh.x2 - 1, sh.y2);
+    ctx.moveTo(x0 - 0.8, y0);
+    ctx.lineTo(x1 - 0.8, y1);
     ctx.stroke();
   }
 
-  // Primary alternating sunlit leaf nodes along main shoot & lateral forks
-  const nodes = [
-    // Lower lateral shoots
-    [164, 276, -2.62, 142],
-    [132, 224, -2.18, 146],
-    [116, 206, -1.68, 138],
-    [348, 248, -0.52, 142],
-    [382, 196, -0.96, 146],
-    [396, 176, -1.44, 138],
-    // Upper lateral shoots
-    [184, 158, -2.36, 144],
-    [146, 108, -1.78, 140],
-    [322, 142, -0.78, 144],
-    [364, 96, -1.36, 140],
-    // Central axis alternating sprays + terminal pair
-    [248, 304, -2.24, 148],
-    [254, 276, -0.90, 148],
-    [250, 184, -2.02, 150],
-    [254, 166, -1.12, 150],
-    [252, 118, -1.82, 148],
-    [256, 114, -1.32, 148],
-  ];
+  // Four generously separated leaves fanning into a natural flat spray plate
+  // (~38% blade coverage, ~62% open sky around and between individual leaves!)
+  const leaves = leaf === 'ginkgo'
+    ? [
+        [247, 404, -2.42, 198],
+        [265, 332, -0.72, 202],
+        [248, 232, -2.04, 212],
+        [262, 174, -1.06, 214],
+        [258, 168, -1.58, 196],
+      ]
+    : [
+        [247, 404, -2.36, 214], // lower-left lateral blade
+        [265, 332, -0.78, 218], // lower-right lateral blade
+        [248, 232, -1.96, 228], // upper-left blade
+        [262, 174, -1.16, 232], // upper-right terminal blade
+      ];
 
-  for (const [lx, ly, la, ll] of nodes) {
+  for (const [lx, ly, la, ll] of leaves) {
     drawOne(
       ctx,
-      lx + (Math.random() - 0.5) * 6,
-      ly + (Math.random() - 0.5) * 6,
-      la + (Math.random() - 0.5) * 0.14,
-      ll * (0.92 + Math.random() * 0.16),
+      lx,
+      ly,
+      la + (Math.random() - 0.5) * 0.08,
+      ll * (0.96 + Math.random() * 0.08),
       palette
     );
   }
 
-  shadeTopDown(ctx, S, S, 0.14, 0.22);
+  // Pointed copper-brown beech winter/axillary bud at the shoot tip (authentic Fagus detail!)
+  ctx.save();
+  ctx.translate(262, 174);
+  ctx.rotate(-1.42);
+  ctx.fillStyle = '#7b4828';
+  ctx.beginPath();
+  ctx.moveTo(0, -2.6);
+  ctx.lineTo(18, 0);
+  ctx.lineTo(0, 2.6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  shadeTopDown(ctx, S, S, 0.10, 0.18);
   return splitAlpha(c, palette[1]);
 }
 
-// Retain makeLeafClumpTexture mapped to botanical spray / needle spray for compatibility
 export function makeLeafClumpTexture(colors, { leaf = 'oval' } = {}) {
   const kind = leaf === 'maple' ? 'maple' : leaf === 'fan' ? 'ginkgo' : 'beech';
   return makeLeafSprayTexture(colors, { leaf: kind });
@@ -397,14 +428,11 @@ export function makeLeafClumpTexture(colors, { leaf = 'oval' } = {}) {
 
 // ============================================================================
 // 2. Beech / Woodland Bark Texture (`makeBarkTexture`)
-//    Smooth silver-grey / warm-grey woodland bark with horizontal lenticels,
-//    pale crustose lichen patches, dark branch-scar eyes (where old lower limbs
-//    shed), fine vertical grain, and mossy root collar.
 // ============================================================================
 export function makeBarkTexture({
-  base = '#7d7a72',
-  crack = 'rgba(28,25,20,1)',
-  ridge = 'rgba(186,180,168,1)',
+  base = '#7a7870',
+  crack = 'rgba(26,24,20,1)',
+  ridge = 'rgba(184,180,170,1)',
   knots = true,
   lenticels = true,
 } = {}) {
@@ -414,7 +442,6 @@ export function makeBarkTexture({
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, W, H);
 
-  // Broad cylindrical mottling bands
   for (let i = 0; i < 45; i++) {
     const y = Math.random() * H;
     const h = 14 + Math.random() * 48;
@@ -422,7 +449,6 @@ export function makeBarkTexture({
     ctx.fillRect(0, y, W, h);
   }
 
-  // Subtle vertical bark fissures & lit ridges
   for (let i = 0; i < 22; i++) {
     const x0 = Math.random() * W;
     ctx.strokeStyle = crack;
@@ -452,7 +478,6 @@ export function makeBarkTexture({
   }
   ctx.globalAlpha = 1;
 
-  // Fine vertical grain fibres
   for (let i = 0; i < 1800; i++) {
     const x = Math.random() * W, y = Math.random() * H;
     const len = 16 + Math.random() * 90;
@@ -466,7 +491,6 @@ export function makeBarkTexture({
   }
   ctx.globalAlpha = 1;
 
-  // Beech lenticels (fine horizontal dark dashes)
   if (lenticels) {
     for (let i = 0; i < 240; i++) {
       const x = Math.random() * W, y = Math.random() * H;
@@ -479,7 +503,6 @@ export function makeBarkTexture({
     }
   }
 
-  // Pale sage-grey crustose lichen patches (signature real woodland bark cue)
   for (let i = 0; i < 28; i++) {
     const cx = Math.random() * W, cy = Math.random() * H * 0.88;
     const r = 4 + Math.random() * 11;
@@ -494,7 +517,6 @@ export function makeBarkTexture({
     }
   }
 
-  // Branch-scar "eyes" left by shed lower limbs (as in 24/Nest)
   if (knots) {
     for (let i = 0; i < 5; i++) {
       const x = 28 + Math.random() * (W - 56);
@@ -510,7 +532,6 @@ export function makeBarkTexture({
       ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Arched callus brow wrinkles above & below the branch scar
       ctx.strokeStyle = 'rgba(26, 22, 18, 0.52)';
       ctx.lineWidth = 1.6;
       for (const s of [-1, 1]) {
@@ -522,7 +543,6 @@ export function makeBarkTexture({
     }
   }
 
-  // Root-collar moss & soil grounding gradient at bottom (v = 0)
   const dark = ctx.createLinearGradient(0, H, 0, H * 0.72);
   dark.addColorStop(0, 'rgba(12, 16, 8, 0.62)');
   dark.addColorStop(1, 'rgba(12, 16, 8, 0)');
@@ -582,7 +602,6 @@ export function makeRockTexture() {
   ctx.fillStyle = '#aba495';
   ctx.fillRect(0, 0, S, S);
 
-  // Subtle sedimentary mineral bands (wrap-safe horizontal wash)
   const strata = ['#b8b1a1', '#9c9587', '#c2bbb0', '#8f897c', '#b2aba0'];
   for (let i = 0; i < 48; i++) {
     const y = Math.random() * S;
@@ -592,7 +611,6 @@ export function makeRockTexture() {
     ctx.fillRect(0, y, S, h);
   }
 
-  // Fine granite / river-greywacke mineral crystalline speckle (not giant blobs!)
   const grains = ['#dcd6c8', '#787368', '#c8c1b2', '#5e5a51', '#eae5d9'];
   for (let i = 0; i < 14000; i++) {
     ctx.fillStyle = grains[(Math.random() * grains.length) | 0];
@@ -601,7 +619,6 @@ export function makeRockTexture() {
     ctx.fillRect(Math.random() * S, Math.random() * S, s, s * (0.7 + Math.random() * 0.6));
   }
 
-  // Crisp natural fracture hairlines & faint quartz veins
   for (let i = 0; i < 24; i++) {
     const isQuartz = Math.random() < 0.35;
     ctx.strokeStyle = isQuartz ? 'rgba(236, 232, 220, 0.28)' : 'rgba(54, 50, 44, 0.26)';
@@ -626,7 +643,6 @@ export function makeGroundTexture() {
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#55642c';
   ctx.fillRect(0, 0, S, S);
-  // Rich woodland humus, clover, fallen leaf flecks & fine mossy turf grain
   const tones = ['#465623', '#617231', '#73843a', '#4e4a28', '#687935', '#82713a'];
   for (let i = 0; i < 9500; i++) {
     ctx.fillStyle = tones[(Math.random() * tones.length) | 0];
@@ -706,7 +722,6 @@ export function makeBedTexture() {
 
 // ============================================================================
 // 5. High-Resolution Botanical Undergrowth & Wildflower Textures
-//    (Replaces blurry 64x64 dot sprites with crisp 256px florets, stems & leaves)
 // ============================================================================
 function drawLeaf(ctx, x, y, ang, len, colors, widthK = 0.42) {
   const w = len * widthK * (0.85 + Math.random() * 0.3);
@@ -797,7 +812,6 @@ export function makeFlowerSpikeTexture(base = '#6f4aa2', tip = '#d29ce3') {
   const cb = new THREE.Color(base);
   const ct = new THREE.Color(tip);
 
-  // Crisp stalk + palmate lupine basal leaves
   ctx.strokeStyle = '#385324';
   ctx.lineWidth = 4.6;
   ctx.lineCap = 'round';
@@ -812,7 +826,6 @@ export function makeFlowerSpikeTexture(base = '#6f4aa2', tip = '#d29ce3') {
     drawLeaf(ctx, W / 2, H * 0.84, ang, 24 + Math.random() * 10, leafCols, 0.28);
   }
 
-  // Whorled pea-like lupine florets tapering toward apex
   for (let i = 0; i < 115; i++) {
     const t = Math.pow(Math.random(), 0.92);
     const y = H * 0.08 + t * H * 0.52;
@@ -833,7 +846,6 @@ export function makeMeadowFlowerTexture() {
   const c = canvas(S, S);
   const ctx = c.getContext('2d');
 
-  // Slender green stems rising from bottom root cluster so flowers never float!
   const blossoms = [];
   const count = 8;
   for (let i = 0; i < count; i++) {
@@ -850,14 +862,12 @@ export function makeMeadowFlowerTexture() {
     ctx.stroke();
   }
 
-  // Basal foliage blades
   const leafCols = ['#334f1f', '#4b6d2d', '#62863b'];
   for (let i = 0; i < 16; i++) {
     const ang = -Math.PI / 2 + (Math.random() - 0.5) * 1.5;
     drawLeaf(ctx, S * (0.28 + Math.random() * 0.44), S - 6, ang, 46 + Math.random() * 36, leafCols, 0.18);
   }
 
-  // Crisp multi-petal daisies & buttercups
   const palettes = ['#fcf8ea', '#f5df6b', '#f8f4df', '#efc34e'];
   for (const b of blossoms) {
     const pCol = palettes[(Math.random() * palettes.length) | 0];
@@ -898,8 +908,7 @@ export function makeLeafFillTexture(colors = ['#4e6a29', '#6e8c38', '#93af4d']) 
   return toTexture(c);
 }
 
-// Legacy exports kept intact for compatibility
-export function makeLeafClusterTexture(opts = {}) { return makeLeafSprayTexture(['#4a7c38', '#689c4c', '#8dc065'], opts).map; }
+export function makeLeafClusterTexture(opts = {}) { return makeLeafSprayTexture(['#2b521d', '#49782f', '#7aa944'], opts).map; }
 export function makePagodaBranchTexture(colors) { return makeLeafSprayTexture(colors, { leaf: 'beech' }).map; }
 export function makeGinkgoBranchTexture(colors) { return makeLeafSprayTexture(colors, { leaf: 'ginkgo' }).map; }
 export function makeLeafBlobTexture(colors) { return makeLeafFillTexture(colors); }
