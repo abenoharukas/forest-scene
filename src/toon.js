@@ -2,16 +2,17 @@ import * as THREE from 'three';
 import { GLSL_FOREST_BAKE_PARS } from './forestBake.js';
 
 // ============================================================================
-// Botanical Thin-Leaf Membrane & Woodland Shading (`src/toon.js`)
-// Upgraded specifically for realistic translucent woodland leaves:
-//   1. High Dynamic Contrast inside Crowns (~10:1): shaded inner leaf layers
-//      drop to deep, velvety woodland hunter-green (`innerOcc` down to `0.18`)
-//      instead of chalky pastel grey, so sunlit sprays pop crisply against dark
-//      inner foliage and bare limbs!
-//   2. True Two-Sided Thin-Leaf Chlorophyll Transmission + Waxy Cuticle Sheen:
-//      - Upper sunlit blades catch crisp sky/sun waxy cuticle glints;
-//      - Undersides of sunlit blades transmit warm golden-chartreuse sunlight;
-//      - Mid-crown blades glow with emerald-filtered transmitted sun (`dom.y`).
+// Mixed-Media Watercolor Glaze & Flattened Wash Shader (`src/toon.js`)
+// Implements `@madebywild`'s Stages `4 WET COLOR` & `5 FLATTENED`:
+//   1. `5 FLATTENED` Seamless Canopy Fusion: shades brush-stroke cards purely
+//      from smooth macro-volume normals (`vMacroCrown`), eliminating 3D card
+//      intersection seams so overlapping strokes fuse into continuous 2D washes!
+//   2. `4 WET COLOR` Meniscus Rings (`水渍边`): models pigment pooling along
+//      drying wash transitions and cast-shadow perimeters, warped organically
+//      by `wcPaperBleed`.
+//   3. Dual Season Support (`uWinterMix`): smoothly transitions the entire
+//      valley from sunlit mineral watercolor glazes into `@madebywild`'s snowy
+//      periwinkle-cerulean/cobalt-indigo spruce & cotton-paper snow canvas!
 // ============================================================================
 
 const LIT = new Set([
@@ -33,12 +34,9 @@ export function setToonRefractionPass(active) {
 }
 
 const DEFAULTS = {
-  shadowTint: new THREE.Color('#8ea6c8'),
-  warmSunTint: new THREE.Color('#ffe8be'),
-  rimColor: new THREE.Color('#ffdf9e'),
-  rimStrength: 0.30,
-  rimPower: 3.0,
-  sat: 1.08,
+  shadowTint: new THREE.Color('#7c98c4'),
+  warmSunTint: new THREE.Color('#fff0d2'),
+  sat: 1.06,
 };
 
 const done = new Set();
@@ -48,8 +46,10 @@ function toonifyOne(mat, p) {
   done.add(mat);
   const isCanopy = !!mat.userData?.canopy;
   const isBark = !!mat.userData?.isBark;
-  patch(mat, { ...p, isCanopy, isBark });
-  mat.roughness = isCanopy ? 0.56 : isBark ? 0.92 : 0.96;
+  const isGround = !!mat.userData?.isGround;
+  const isGrass = !!mat.userData?.isGrass;
+  patch(mat, { ...p, isCanopy, isBark, isGround, isGrass });
+  mat.roughness = 0.95;
   mat.metalness = 0.0;
 }
 
@@ -73,80 +73,97 @@ function patch(mat, p) {
     {
       vec3 dom = sampleForestDeepSun(vToonWPos);
       float deepSunVis = dom.x;
-      float leafTransBand = dom.y;
       float leafDepthTau = dom.z;
 
       vec4 gBake = sampleForestGroundBake(vToonWPos.xz);
       float skyAO = gBake.x;
       float contactAO = gBake.y;
-      float canopyBounce = gBake.z;
 
       float dl = dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722));
       float il = dot(reflectedLight.indirectDiffuse, vec3(0.2126, 0.7152, 0.0722));
       float rawSunRatio = dl / (dl + il + 1e-4);
 
       ${p.isCanopy ? /* glsl */ `
-        // ---- Thin-Walled Botanical Leaf Membrane BRDF ----
-        vec3 viewToCam = normalize(cameraPosition - vToonWPos);
-        // True world-space leaf normal from view-space geometryNormal
-        vec3 worldLeafN = normalize((vec4(geometryNormal, 0.0) * viewMatrix).xyz);
-        if (!gl_FrontFacing) worldLeafN = -worldLeafN;
+        // ---- Stage 4 WET COLOR + Stage 5 FLATTENED Canopy Brush-Wash Shading ----
+        // Shade strictly from smooth macro-crown volume normal (never per-card face
+        // normal or gl_FrontFacing), so intersecting 3D stroke cards fuse seamlessly
+        // into flat, overlapping 2D watercolor glazes!
+        vec3 macroN = normalize(vMacroCrown.xyz);
+        float heightLift = vMacroCrown.w;
+        float macroNdl = dot(macroN, uSunBakeDir) * 0.5 + 0.5;
 
-        float nDotSun = dot(worldLeafN, uSunBakeDir);
-        float topSun = clamp(nDotSun, 0.0, 1.0);
-        // When looking up at the underside of a sunlit horizontal leaf plate, light
-        // punches right through the thin chlorophyll lamina!
-        float throughLeaf = clamp(-nDotSun * 0.7 + 0.35, 0.0, 1.0);
+        float puddleWarp = wcPaperBleed(vToonWPos.xz * 0.82 + vec2(vToonWPos.y * 0.62, -vToonWPos.y * 0.44));
+        float washSignal = clamp(
+          macroNdl * (0.40 + 0.60 * deepSunVis) + heightLift * 0.14 + puddleWarp * 0.09,
+          0.0, 1.0
+        );
 
-        // Crisp sunlit upper lamina
-        vec3 directLeaf = reflectedLight.directDiffuse * (0.35 + 0.95 * deepSunVis) * ${c(p.warmSunTint)};
+        // 3 soft translucent watercolor glaze washes
+        float wMid = smoothstep(0.29, 0.45, washSignal);
+        float wSun = smoothstep(0.57, 0.74, washSignal);
 
-        // Two-sided translucent leaf glow (warm chartreuse-gold where sun reaches!)
-        vec3 transHue = mix(diffuseColor.rgb * vec3(1.25, 1.48, 0.52), uAtmoSunColor * diffuseColor.rgb * 1.6, 0.42);
-        float viewBackSun = pow(clamp(dot(viewToCam, -uSunBakeDir), 0.0, 1.0), 2.0);
-        vec3 thinTrans = transHue * deepSunVis * (throughLeaf * 0.58 + viewBackSun * 0.82);
+        // Wet-edge pigment meniscus darkening ring (water-stain rim) along glaze boundaries!
+        float meniscus = exp(-pow((washSignal - 0.36) / 0.055, 2.0)) * 0.15
+                       + exp(-pow((washSignal - 0.65) / 0.060, 2.0)) * 0.11;
 
-        // Multi-layer emerald filtered light deeper inside the crown ("green and dim")
-        vec3 midCrownEmerald = diffuseColor.rgb * vec3(0.26, 0.58, 0.20) * (leafTransBand * 0.85);
+        // 1) Warm Woodland Watercolor Palette (Golden / Morning / Noon / Twilight)
+        vec3 basePigment = diffuseColor.rgb;
+        // Cool ultramarine/cobalt shadow wash (watercolor shadows are luminous, never black!)
+        vec3 sumShade = mix(basePigment * 0.50, vec3(0.065, 0.130, 0.265), 0.42);
+        vec3 sumMid   = basePigment * 0.98;
+        // Sunlit strokes let warm cotton paper reserve-white glow through from underneath
+        vec3 sumSun   = mix(basePigment * 1.38 * uAtmoSunColor, vec3(1.02, 0.98, 0.86), 0.18);
+        float flatOcc = clamp(exp(-leafDepthTau * 0.18), 0.74, 1.0);
+        vec3 colSummer = mix(mix(sumShade, sumMid, wMid), sumSun, wSun) * flatOcc;
 
-        // Waxy leaf cuticle specular glint on sunlit upper blades
-        vec3 Hleaf = normalize(uSunBakeDir + viewToCam);
-        float cuticleSpec = pow(max(dot(worldLeafN, Hleaf), 0.0), 28.0) * deepSunVis * topSun * 0.22;
-        vec3 sheen = mix(vec3(0.95, 1.0, 0.88), uAtmoSunColor, 0.45) * cuticleSpec;
+        // 2) @madebywild Winter Canvas Palette (powdery periwinkle-cerulean -> deep cobalt-indigo)
+        float lumBase = dot(basePigment, vec3(0.299, 0.587, 0.114));
+        float strokeRelief = clamp(0.78 + (lumBase - 0.18) * 1.32, 0.68, 1.28);
+        vec3 winShade = vec3(0.058, 0.128, 0.365) * strokeRelief;
+        vec3 winMid   = vec3(0.195, 0.335, 0.630) * strokeRelief;
+        vec3 winSun   = mix(vec3(0.500, 0.660, 0.940), vec3(0.88, 0.92, 1.00), smoothstep(0.56, 0.98, heightLift))
+                      * mix(1.0, strokeRelief, 0.62);
+        vec3 colWinter = mix(mix(winShade, winMid, wMid), winSun, wSun);
 
-        // Deep velvety dark interior woodland shade (gives ~10:1 crown contrast so
-        // individual sunlit 4-leaf sprays stand out razor-sharp against dark inner boughs!)
-        float innerOcc = clamp(exp(-leafDepthTau * 0.52), 0.18, 1.0);
-        float skyDomeUp = clamp(worldLeafN.y * 0.45 + 0.55, 0.25, 1.0);
-        vec3 skyShade = reflectedLight.indirectDiffuse * ${c(p.shadowTint)} * 0.76 * innerOcc * skyDomeUp;
-
-        reflectedLight.directDiffuse = directLeaf + thinTrans + midCrownEmerald + sheen;
-        reflectedLight.indirectDiffuse = skyShade;
+        reflectedLight.directDiffuse = mix(colSummer, colWinter, uWinterMix) * (1.0 - meniscus);
+        reflectedLight.indirectDiffuse = vec3(0.0);
       ` : /* glsl */ `
-        // ---- Ground, Grass, Bark, Wildflowers & Timber/Stone Shading ----
-        float canopyShadow = mix(0.15, 1.0, deepSunVis);
-        reflectedLight.directDiffuse *= canopyShadow;
+        // ---- Painterly Ground, Grass, Bark, Wildflower & Prop Watercolor Washes ----
+        float paperWobble = wcPaperBleed(vToonWPos.xz * 1.32) * 0.085;
+        float combinedSun = min(rawSunRatio * 1.38, deepSunVis) + paperWobble;
+        float inSun = smoothstep(0.25, 0.49, combinedSun);
 
-        float dlMod = dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722));
-        float sunK = smoothstep(0.08, 0.48, dlMod / (dlMod + il + 1e-4));
-
-        vec3 litDirect = reflectedLight.directDiffuse * mix(0.82, 1.14, sunK) * ${c(p.warmSunTint)};
+        // Wet-edge pigment drying ring right along cast shadow boundaries!
+        float shadowMeniscus = exp(-pow((combinedSun - 0.36) / 0.075, 2.0)) * 0.16;
 
         float nearSoil = 1.0 - smoothstep(0.08, 1.35, max(0.0, vToonLocalY));
-        float rootContact = mix(1.0, contactAO, ${p.isBark ? 'nearSoil * 0.85' : '0.82'});
-        float ambientOcc = mix(0.46, 1.0, skyAO) * rootContact;
+        float rootContact = mix(1.0, contactAO, ${p.isBark ? 'nearSoil * 0.72' : '0.68'});
+        float softAO = mix(0.66, 1.0, skyAO) * mix(0.76, 1.0, rootContact);
 
-        vec3 coolShadow = reflectedLight.indirectDiffuse
-                        * mix(${c(p.shadowTint)} * 1.12, vec3(1.02), sunK)
-                        * ambientOcc;
+        // Summer / Golden watercolor wash with cool pooled cobalt-teal cast shadows
+        vec3 sumBase = diffuseColor.rgb;
+        vec3 sumShadow = mix(sumBase * 0.56, ${c(p.shadowTint)} * 0.36, 0.42) * softAO;
+        vec3 sumSun = mix(sumBase * 1.24 * uAtmoSunColor * ${c(p.warmSunTint)}, vec3(1.05, 1.01, 0.90), 0.12)
+                    * mix(0.84, 1.0, rootContact);
+        vec3 surfSummer = mix(sumShadow, sumSun, inSun) * (1.0 - shadowMeniscus);
 
-        vec3 greenBounce = diffuseColor.rgb * vec3(0.18, 0.34, 0.14) * (canopyBounce * 0.30 + leafTransBand * 0.20) * rootContact;
+        // Winter Canvas wash: warm cream cotton-paper snow (#efede5) + pooled cobalt shadows (#7490bc)!
+        ${(p.isGround || p.isGrass) ? /* glsl */ `
+          vec3 snowSun = vec3(1.18, 1.14, 1.04) + vec3(paperWobble * 0.16);
+          vec3 snowShadow = vec3(0.210, 0.332, 0.620) * mix(0.86, 1.04, skyAO) * (1.0 - shadowMeniscus * 1.15);
+          vec3 surfWinter = mix(snowShadow, snowSun, inSun);
+        ` : /* glsl */ `
+          vec3 worldSurfN = normalize((vec4(geometryNormal, 0.0) * viewMatrix).xyz);
+          float snowCap = smoothstep(0.30, 0.66, worldSurfN.y);
+          float baseGrey = dot(sumBase, vec3(0.299, 0.587, 0.114));
+          vec3 mutedWin = mix(vec3(baseGrey) * 0.66, vec3(0.15, 0.25, 0.46), 0.56);
+          vec3 propSun = mix(mutedWin * 1.35, vec3(1.16, 1.12, 1.02), snowCap * 0.90);
+          vec3 propShade = mix(mutedWin * 0.78, vec3(0.21, 0.33, 0.62), snowCap * 0.88);
+          vec3 surfWinter = mix(propShade, propSun, inSun) * (1.0 - shadowMeniscus * 0.75);
+        `}
 
-        float rim = pow(1.0 - clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0), ${p.rimPower.toFixed(2)});
-        vec3 rimAdd = ${c(p.rimColor)} * (rim * ${(p.rimStrength * 0.50).toFixed(3)} * sunK * deepSunVis) * diffuseColor.rgb;
-
-        reflectedLight.directDiffuse = litDirect * mix(0.70, 1.0, rootContact) + rimAdd;
-        reflectedLight.indirectDiffuse = coolShadow + greenBounce;
+        reflectedLight.directDiffuse = mix(surfSummer, surfWinter, uWinterMix);
+        reflectedLight.indirectDiffuse = vec3(0.0);
       `}
 
       vec3 tot = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;
@@ -170,9 +187,12 @@ function patch(mat, p) {
     shader.vertexShader = `
       varying vec3 vToonWPos;
       varying float vToonLocalY;
+      ${p.isCanopy ? 'attribute vec4 aMacroCrown;\nvarying vec4 vMacroCrown;' : ''}
+      ${p.isGrass ? 'uniform float uWinterMix;' : ''}
     ` + shader.vertexShader.replace(
       '#include <project_vertex>',
-      `#include <project_vertex>
+      `${p.isGrass ? 'transformed.y *= mix(1.0, 0.20, uWinterMix);\nmvPosition = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nmvPosition = instanceMatrix * mvPosition;\n#endif' : ''}
+       #include <project_vertex>
        {
          vec4 toonWp = vec4(transformed, 1.0);
          #ifdef USE_INSTANCING
@@ -181,6 +201,14 @@ function patch(mat, p) {
          toonWp = modelMatrix * toonWp;
          vToonWPos = toonWp.xyz;
          vToonLocalY = transformed.y;
+         ${p.isCanopy ? /* glsl */ `
+           mat3 macroIm = mat3(1.0);
+           #ifdef USE_INSTANCING
+             macroIm = mat3(instanceMatrix);
+           #endif
+           vec3 worldMacroN = normalize(mat3(modelMatrix) * macroIm * aMacroCrown.xyz);
+           vMacroCrown = vec4(worldMacroN, aMacroCrown.w);
+         ` : ''}
        }`
     );
 
@@ -190,6 +218,7 @@ function patch(mat, p) {
         `#include <common>
          varying vec3 vToonWPos;
          varying float vToonLocalY;
+         ${p.isCanopy ? 'varying vec4 vMacroCrown;' : ''}
          uniform float uIsRefractionPass;
          ${GLSL_FOREST_BAKE_PARS}`
       )
@@ -206,8 +235,9 @@ function patch(mat, p) {
       );
   };
 
+  const tag = p.isCanopy ? 'c' : p.isBark ? 'b' : p.isGrass ? 'gr' : p.isGround ? 'gd' : 'p';
   mat.customProgramCacheKey = function () {
-    return `nat-toon-v4-${p.isCanopy ? 'c' : p.isBark ? 'b' : 'g'}-${prevKey ? prevKey.call(this) : mat.type}`;
+    return `wc-glaze-v5-${tag}-${prevKey ? prevKey.call(this) : mat.type}`;
   };
   mat.needsUpdate = true;
 }

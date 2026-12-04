@@ -1,76 +1,98 @@
 import * as THREE from 'three';
 import { REFRACT_LAYER, GLSL_FOREST_BAKE_PARS } from './forestBake.js';
 
+// ============================================================================
+// Watercolor-on-Paper Sky Washes & Atmosphere Presets (`src/world.js`)
+// Includes luminous cotton-paper washes for Golden / Morning / Noon / Twilight
+// PLUS `winter` reproducing `@madebywild`'s snowy cold-press canvas (#efede5)!
+// ============================================================================
+
 export const ATMOSPHERES = {
   golden: {
-    label: 'Golden Hour',
-    skyTop: new THREE.Color('#3b7cb8'),
-    skyMid: new THREE.Color('#9cc7dc'),
-    skyBottom: new THREE.Color('#f4c57c'),
-    sun: new THREE.Color('#ffd89c'),
-    sunIntensity: 3.15,
-    sunPos: new THREE.Vector3(60, 88, -120),
-    ambSky: new THREE.Color('#9db7e0'),
-    ambGround: new THREE.Color('#7a6e45'),
-    hemiIntensity: 1.18,
-    ambientIntensity: 0.26,
-    exposure: 1.16,
+    label: 'Golden Wash',
+    skyTop: new THREE.Color('#6f9ec4'),
+    skyMid: new THREE.Color('#c4dce3'),
+    skyBottom: new THREE.Color('#f4e2c6'),
+    sun: new THREE.Color('#ffe2b0'),
+    sunIntensity: 3.05,
+    sunPos: new THREE.Vector3(68, 84, -110),
+    ambSky: new THREE.Color('#b6cce6'),
+    ambGround: new THREE.Color('#9a8f6c'),
+    hemiIntensity: 1.24,
+    ambientIntensity: 0.30,
+    exposure: 1.12,
     lanternGlow: 0.85,
   },
   morning: {
-    label: 'Morning Mist',
-    skyTop: new THREE.Color('#5a8fb8'),
-    skyMid: new THREE.Color('#bdd8df'),
-    skyBottom: new THREE.Color('#f0d8c4'),
-    sun: new THREE.Color('#ffeed6'),
-    sunIntensity: 2.65,
-    sunPos: new THREE.Vector3(-82, 62, -112),
-    ambSky: new THREE.Color('#b4cce0'),
-    ambGround: new THREE.Color('#6c7c5e'),
-    hemiIntensity: 1.28,
-    ambientIntensity: 0.30,
-    exposure: 1.14,
+    label: 'Morning Wash',
+    skyTop: new THREE.Color('#86aec8'),
+    skyMid: new THREE.Color('#d2e3e6'),
+    skyBottom: new THREE.Color('#f3e8dc'),
+    sun: new THREE.Color('#fff1dc'),
+    sunIntensity: 2.75,
+    sunPos: new THREE.Vector3(-82, 66, -108),
+    ambSky: new THREE.Color('#c6d8e8'),
+    ambGround: new THREE.Color('#8e9c80'),
+    hemiIntensity: 1.30,
+    ambientIntensity: 0.32,
+    exposure: 1.10,
     lanternGlow: 0.45,
   },
   noon: {
-    label: 'Sunlit Noon',
-    skyTop: new THREE.Color('#2c6fb5'),
-    skyMid: new THREE.Color('#82bce2'),
-    skyBottom: new THREE.Color('#d2eaf2'),
-    sun: new THREE.Color('#fff7e8'),
-    sunIntensity: 3.3,
-    sunPos: new THREE.Vector3(35, 158, -78),
-    ambSky: new THREE.Color('#accbf0'),
-    ambGround: new THREE.Color('#6f7e50'),
-    hemiIntensity: 1.15,
-    ambientIntensity: 0.28,
-    exposure: 1.10,
+    label: 'Clear Glaze',
+    skyTop: new THREE.Color('#5d94c6'),
+    skyMid: new THREE.Color('#b4d6ea'),
+    skyBottom: new THREE.Color('#eaeee6'),
+    sun: new THREE.Color('#fff9ee'),
+    sunIntensity: 3.15,
+    sunPos: new THREE.Vector3(42, 148, -76),
+    ambSky: new THREE.Color('#bed6f0'),
+    ambGround: new THREE.Color('#8c9874'),
+    hemiIntensity: 1.20,
+    ambientIntensity: 0.30,
+    exposure: 1.08,
     lanternGlow: 0.15,
   },
   twilight: {
-    label: 'Twilight',
-    skyTop: new THREE.Color('#16203f'),
-    skyMid: new THREE.Color('#454a73'),
-    skyBottom: new THREE.Color('#d48364'),
-    sun: new THREE.Color('#ff996b'),
-    sunIntensity: 1.45,
-    sunPos: new THREE.Vector3(90, 30, -140),
-    ambSky: new THREE.Color('#5c6e9e'),
-    ambGround: new THREE.Color('#353746'),
-    hemiIntensity: 1.05,
-    ambientIntensity: 0.32,
-    exposure: 1.12,
+    label: 'Indigo Dusk',
+    skyTop: new THREE.Color('#273963'),
+    skyMid: new THREE.Color('#666d96'),
+    skyBottom: new THREE.Color('#e09c7e'),
+    sun: new THREE.Color('#ffad84'),
+    sunIntensity: 1.55,
+    sunPos: new THREE.Vector3(90, 34, -135),
+    ambSky: new THREE.Color('#7486b4'),
+    ambGround: new THREE.Color('#484c60'),
+    hemiIntensity: 1.12,
+    ambientIntensity: 0.34,
+    exposure: 1.10,
     lanternGlow: 3.4,
+  },
+  winter: {
+    label: 'Winter Canvas',
+    skyTop: new THREE.Color('#e6e4dc'),
+    skyMid: new THREE.Color('#edeae2'),
+    skyBottom: new THREE.Color('#f3f0e8'),
+    sun: new THREE.Color('#fffaf0'),
+    sunIntensity: 2.95,
+    // Upper-right sun casts long pooled cobalt spruce shadows leftward across the snow!
+    sunPos: new THREE.Vector3(92, 64, 38),
+    ambSky: new THREE.Color('#cbd8ec'),
+    ambGround: new THREE.Color('#dedbd2'),
+    hemiIntensity: 1.34,
+    ambientIntensity: 0.36,
+    exposure: 1.10,
+    lanternGlow: 1.45,
   },
 };
 
 const PALETTE = {
-  skyTop: ATMOSPHERES.golden.skyTop.clone(),
-  skyMid: ATMOSPHERES.golden.skyMid.clone(),
-  skyBottom: ATMOSPHERES.golden.skyBottom.clone(),
-  sun: ATMOSPHERES.golden.sun.clone(),
-  ambSky: ATMOSPHERES.golden.ambSky.clone(),
-  ambGround: ATMOSPHERES.golden.ambGround.clone(),
+  skyTop: ATMOSPHERES.winter.skyTop.clone(),
+  skyMid: ATMOSPHERES.winter.skyMid.clone(),
+  skyBottom: ATMOSPHERES.winter.skyBottom.clone(),
+  sun: ATMOSPHERES.winter.sun.clone(),
+  ambSky: ATMOSPHERES.winter.ambSky.clone(),
+  ambGround: ATMOSPHERES.winter.ambGround.clone(),
 };
 
 const SHADOW_EXTENT = 96;
@@ -82,19 +104,18 @@ export function createWorld(scene, forestBake = null) {
   const sky = makeSkyDome(forestBake);
   scene.add(sky);
 
-  const hemi = new THREE.HemisphereLight(PALETTE.ambSky, PALETTE.ambGround, ATMOSPHERES.golden.hemiIntensity);
+  const hemi = new THREE.HemisphereLight(PALETTE.ambSky, PALETTE.ambGround, ATMOSPHERES.winter.hemiIntensity);
   hemi.layers.enable(REFRACT_LAYER);
   scene.add(hemi);
 
-  const ambient = new THREE.AmbientLight(new THREE.Color('#c8d2e8'), ATMOSPHERES.golden.ambientIntensity);
+  const ambient = new THREE.AmbientLight(new THREE.Color('#d4dce8'), ATMOSPHERES.winter.ambientIntensity);
   ambient.layers.enable(REFRACT_LAYER);
   scene.add(ambient);
 
-  const sunPos = ATMOSPHERES.golden.sunPos.clone();
-  const sun = new THREE.DirectionalLight(PALETTE.sun, ATMOSPHERES.golden.sunIntensity);
+  const sunPos = ATMOSPHERES.winter.sunPos.clone();
+  const sun = new THREE.DirectionalLight(PALETTE.sun, ATMOSPHERES.winter.sunIntensity);
   sun.layers.enable(REFRACT_LAYER);
   sun.castShadow = true;
-  // Crisp 2048 shadow map (~9.3cm per texel) + tight normalBias eliminates floating/peter-panning
   sun.shadow.mapSize.set(2048, 2048);
   const s = SHADOW_EXTENT;
   sun.shadow.camera.left = -s;
@@ -109,9 +130,9 @@ export function createWorld(scene, forestBake = null) {
   scene.add(sun.target);
 
   const sunDir = sunPos.clone().normalize();
-  const targetPreset = { ...ATMOSPHERES.golden };
-  let currentKey = 'golden';
-  let currentLanternGlow = ATMOSPHERES.golden.lanternGlow;
+  const targetPreset = { ...ATMOSPHERES.winter };
+  let currentKey = 'winter';
+  let currentLanternGlow = ATMOSPHERES.winter.lanternGlow;
 
   const aim = new THREE.Vector3();
   const fwd = new THREE.Vector3();
@@ -195,7 +216,7 @@ function makeSkyDome(forestBake) {
     top: { value: PALETTE.skyTop },
     mid: { value: PALETTE.skyMid },
     bottom: { value: PALETTE.skyBottom },
-    uSkySunDir: { value: ATMOSPHERES.golden.sunPos.clone().normalize() },
+    uSkySunDir: { value: ATMOSPHERES.winter.sunPos.clone().normalize() },
     uSkySunCol: { value: PALETTE.sun },
     ...(forestBake ? forestBake.uniforms : {}),
   };
@@ -207,17 +228,14 @@ function makeSkyDome(forestBake) {
     uniforms,
     vertexShader: /* glsl */ `
       varying vec3 vSkyDir;
-      varying vec3 vSkyWPos;
       void main() {
         vSkyDir = normalize(position);
         vec4 wp = modelMatrix * vec4(position, 1.0);
-        vSkyWPos = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
     fragmentShader: /* glsl */ `
       varying vec3 vSkyDir;
-      varying vec3 vSkyWPos;
       uniform vec3 top;
       uniform vec3 mid;
       uniform vec3 bottom;
@@ -228,25 +246,21 @@ function makeSkyDome(forestBake) {
       void main() {
         vec3 dir = normalize(vSkyDir);
         float h = clamp(dir.y, 0.0, 1.0);
-        vec3 c = mix(bottom, mid, smoothstep(0.0, 0.22, h));
-        c = mix(c, top, smoothstep(0.14, 0.58, h));
+
+        // Soft wet-on-wet watercolor sky wash with organic brush mottling
+        float brushWave = sin(dir.x * 7.0 + dir.z * 5.0) * cos(dir.y * 11.0 - dir.x * 4.0) * 0.025;
+        vec3 c = mix(bottom, mid, smoothstep(0.0, 0.26, h + brushWave));
+        c = mix(c, top, smoothstep(0.18, 0.64, h - brushWave));
         c = mix(c, bottom, smoothstep(0.0, -0.05, dir.y));
 
-        // Warm solar Mie aureole + crisp solar disc glow
+        // Soft painted watercolor sun bloom (suppresses hard HDR disc in Winter paper mode)
         float sunCos = max(dot(dir, normalize(uSkySunDir)), 0.0);
-        c += uSkySunCol * pow(sunCos, 8.0) * 0.22;
-        c += uSkySunCol * pow(sunCos, 64.0) * 0.48;
-        c += vec3(1.0, 0.98, 0.92) * smoothstep(0.9985, 0.9997, sunCos) * 1.35;
+        ${forestBake ? 'float winterSuppress = 1.0 - uWinterMix * 0.88;' : 'float winterSuppress = 1.0;'}
+        c += uSkySunCol * pow(sunCos, 6.0) * 0.16 * winterSuppress;
+        c += uSkySunCol * pow(sunCos, 36.0) * 0.28 * winterSuppress;
 
-        ${forestBake ? /* glsl */ `
-          // March volumetric sun-shafts across open sky channels between crowns!
-          if (dir.y < 0.62 && dir.y > -0.12) {
-            vec3 airEnd = cameraPosition + dir * 135.0;
-            vec3 marched = applyForestAirLight(c, airEnd, gl_FragCoord.xy);
-            float shaftBlend = 1.0 - smoothstep(0.32, 0.62, dir.y);
-            c = mix(c, marched, shaftBlend * 0.72);
-          }
-        ` : ''}
+        // Pre-compensate ACES curve in Winter so raw cotton paper sky hits #efede5 cleanly!
+        ${forestBake ? 'c *= mix(1.04, 1.34, uWinterMix);' : ''}
 
         gl_FragColor = vec4(c, 1.0);
       }

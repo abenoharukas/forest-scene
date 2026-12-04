@@ -9,10 +9,10 @@ import { REFRACT_LAYER } from './forestBake.js';
 // Enabled on REFRACT_LAYER so `stream.captureRefraction` renders ONLY the
 // terrain riverbed + stones (skipping 100% of trees, grass, and foliage).
 
-const meadowDeep = new THREE.Color('#425d1f');
-const meadowSun = new THREE.Color('#7f9b38');
-export const GRASS_ROOT = 0.56;
-const TEX_MEAN = new THREE.Color('#55642c');
+const meadowDeep = new THREE.Color('#4d6f3d');
+const meadowSun = new THREE.Color('#88a656');
+export const GRASS_ROOT = 0.64;
+const TEX_MEAN = new THREE.Color('#6c8549');
 
 export function meadowColor(x, z, out) {
   const n = 0.5 + 0.5 * Math.sin(x * 0.11 + z * 0.07) * Math.cos(x * 0.05 - z * 0.13);
@@ -28,9 +28,9 @@ const meadowGround = (x, z, out) => {
   return out;
 };
 const tmp = new THREE.Color();
-const wetGravel = new THREE.Color('#58604c');
-const wetMoss = new THREE.Color('#4b5d30');
-const lushBank = new THREE.Color('#52692c');
+const wetGravel = new THREE.Color('#6a756c');
+const wetMoss = new THREE.Color('#567048');
+const lushBank = new THREE.Color('#5d7b46');
 
 const LOD_STEPS = [
   { within: 250, segments: 74 },
@@ -97,6 +97,7 @@ export function createGroundLayer(scene, { radius }) {
     roughness: 1.0,
     metalness: 0.0,
   });
+  mat.userData.isGround = true;
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime;

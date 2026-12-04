@@ -3,104 +3,103 @@ import { terrainHeight, woodlandDensity } from './terrain.js';
 import { streamAt, levelAt, halfWidthAt, streamCurve, inWater, HOME_T } from './streamPath.js';
 
 // ============================================================================
-// Forest Ecological Lattice + Continuous Deep Opacity Map + Ground AO Bake
-// Inspired by Yuri Artiukh's Codevember 2026 Day 24 ("Nest"):
-//   1. Deterministic jittered lattice (`TREE_CELL = 8.8m`) with O(1) neighbor
-//      queries so neighboring crowns practice real CROWN SHYNESS — keeping a
-//      ragged open sky channel along their shared midline where sun shafts fall.
-//   2. Startup / camera-windowed 4-channel Continuous Deep Opacity Map
-//      (`uDeepSunMap`, 512x512 RGBA16F in sun-ray orthographic space) recording
-//      [zEntry, zExit, leafOpticalDepth, barkOpticalDepth] along every sun ray.
-//      Inner crown leaves receive dim green-filtered transmitted sun; forest
-//      floor and trunks get dappled sun flecks; mid-air haze raymarches shafts
-//      in 1 texture lookup per step.
-//   3. Ground Sky-AO & Contact-AO Bake (`uGroundBakeMap`, 512x512 RGBA8) so
-//      every trunk flare, boulder base, grass tuft, and wildflower is grounded.
+// Mixed-Media Watercolor Woodland Lattice + Pooled Wash Shadow Baker
+// (`src/forestBake.js`)
+// Supports both tiered `@madebywild` Watercolor Spruces AND painterly layered
+// Woodland Broadleaves, plus smooth `uWinterMix` (`0..1`) transition into the
+// snowy periwinkle-cobalt watercolor canvas!
 // ============================================================================
 
-export const TREE_CELL = 8.8;
+export const TREE_CELL = 9.2;
 export const REFRACT_LAYER = 1;
 
 const SUN_TEX_SIZE = 256;
-const SUN_HALF_EXTENT = 136.0; // 272m x 272m sun-beam slab (hardware bilinear filtered)
+const SUN_HALF_EXTENT = 140.0;
 
 const GROUND_TEX_SIZE = 256;
-const GROUND_HALF_EXTENT = 148.0; // 296m x 296m valley AO window
+const GROUND_HALF_EXTENT = 152.0;
 
-// Species structural envelopes (shared with trees.js so shadow/AO bake and 3D
-// pipe-model geometry match 1-to-1).
 export const SPECIES_META = {
+  spruce: {
+    tier: 'near',
+    conifer: true,
+    crownBase: 1.0,
+    crownTop: 15.6,
+    radius: 3.8,
+    leafDensity: 1.15,
+    trunkR: 0.28,
+  },
+  tallSpruce: {
+    tier: 'near',
+    conifer: true,
+    crownBase: 1.2,
+    crownTop: 19.2,
+    radius: 4.3,
+    leafDensity: 1.20,
+    trunkR: 0.34,
+  },
   beech: {
     tier: 'near',
-    crownBase: 3.6,
-    crownTop: 13.8,
+    conifer: false,
+    crownBase: 3.2,
+    crownTop: 13.4,
     radius: 4.1,
     leafDensity: 1.05,
-    trunkR: 0.36,
-  },
-  tallBeech: {
-    tier: 'near',
-    crownBase: 4.6,
-    crownTop: 17.2,
-    radius: 4.5,
-    leafDensity: 1.12,
-    trunkR: 0.42,
+    trunkR: 0.34,
   },
   ginkgo: {
     tier: 'near',
-    crownBase: 3.1,
-    crownTop: 11.8,
-    radius: 3.5,
-    leafDensity: 0.92,
-    trunkR: 0.34,
-  },
-  mapleOrange: {
-    tier: 'near',
+    conifer: false,
     crownBase: 2.8,
-    crownTop: 11.2,
-    radius: 3.6,
-    leafDensity: 0.98,
-    trunkR: 0.32,
-  },
-  mapleRed: {
-    tier: 'near',
-    crownBase: 2.7,
-    crownTop: 10.6,
-    radius: 3.4,
+    crownTop: 12.2,
+    radius: 3.5,
     leafDensity: 0.96,
     trunkR: 0.30,
   },
+  mapleOrange: {
+    tier: 'near',
+    conifer: false,
+    crownBase: 2.6,
+    crownTop: 11.2,
+    radius: 3.6,
+    leafDensity: 1.0,
+    trunkR: 0.28,
+  },
   sapling: {
     tier: 'near',
-    crownBase: 1.5,
-    crownTop: 6.4,
+    conifer: true,
+    crownBase: 0.6,
+    crownTop: 7.4,
     radius: 2.2,
-    leafDensity: 0.72,
+    leafDensity: 0.95,
     trunkR: 0.16,
+  },
+  farSpruce: {
+    tier: 'far',
+    conifer: true,
+    crownBase: 1.2,
+    crownTop: 17.5,
+    radius: 4.1,
+    leafDensity: 1.12,
+    trunkR: 0.32,
   },
   farBeech: {
     tier: 'far',
-    crownBase: 3.8,
-    crownTop: 15.2,
-    radius: 4.3,
-    leafDensity: 1.05,
-    trunkR: 0.38,
+    conifer: false,
+    crownBase: 3.4,
+    crownTop: 14.2,
+    radius: 4.2,
+    leafDensity: 1.02,
+    trunkR: 0.34,
   },
   farGold: {
     tier: 'far',
-    crownBase: 3.1,
+    conifer: false,
+    crownBase: 2.9,
     crownTop: 12.0,
     radius: 3.6,
-    leafDensity: 0.92,
-    trunkR: 0.34,
-  },
-  farMaple: {
-    tier: 'far',
-    crownBase: 2.9,
-    crownTop: 11.4,
-    radius: 3.5,
     leafDensity: 0.95,
-    trunkR: 0.32,
+    trunkR: 0.30,
   },
 };
 
@@ -118,8 +117,6 @@ const camHome = streamCurve.getPointAt(HOME_T);
 const CAM_CLEAR_X = camHome.x - 5.5;
 const CAM_CLEAR_Z = camHome.z + 23.5;
 
-// Cache recently queried lattice sites so streaming + crown shyness + light bake
-// share computed tree records with zero redundant terrain queries.
 const siteCache = new Map();
 const MAX_SITE_CACHE = 24000;
 
@@ -135,10 +132,9 @@ export function getRawTreeSite(gx, gz) {
   const h4 = hash2(gx, gz, 5);
   const h5 = hash2(gx, gz, 6);
 
-  const x = (gx + 0.17 + 0.66 * h0) * TREE_CELL;
-  const z = (gz + 0.17 + 0.66 * h1) * TREE_CELL;
+  const x = (gx + 0.16 + 0.68 * h0) * TREE_CELL;
+  const z = (gz + 0.16 + 0.68 * h1) * TREE_CELL;
 
-  // Keep immediate opening camera clearing unobstructed so valley vista reads cleanly
   const dCam2 = (x - CAM_CLEAR_X) * (x - CAM_CLEAR_X) + (z - CAM_CLEAR_Z) * (z - CAM_CLEAR_Z);
   if (dCam2 < 14.5 * 14.5) {
     siteCache.set(key, null);
@@ -148,16 +144,14 @@ export function getRawTreeSite(gx, gz) {
   const { d: sd, t } = streamAt(x, z);
   const hw = halfWidthAt(t);
   const bankDist = sd - hw;
-  if (bankDist < 3.2) {
+  if (bankDist < 3.4) {
     siteCache.set(key, null);
     return null;
   }
 
-  const grove = woodlandDensity(x, z); // ~0.28 in glades -> ~1.32 in dense beech stands
-  const bankRamp = THREE.MathUtils.clamp((bankDist - 3.2) / 13.0 + 0.44, 0, 1);
-  // Calibrated probability on an 8.8m grid (~77.4 m²/cell) to yield natural
-  // sunlit glades + dense cathedral-like groves (~42% mean occupancy)
-  const keepProb = bankRamp * THREE.MathUtils.clamp(grove * 0.56, 0.16, 0.78);
+  const grove = woodlandDensity(x, z);
+  const bankRamp = THREE.MathUtils.clamp((bankDist - 3.4) / 14.0 + 0.42, 0, 1);
+  const keepProb = bankRamp * THREE.MathUtils.clamp(grove * 0.54, 0.15, 0.76);
   if (h2 > keepProb) {
     siteCache.set(key, null);
     return null;
@@ -169,39 +163,37 @@ export function getRawTreeSite(gx, gz) {
     return null;
   }
 
-  // Disjoint near/far tier split (64% near detailed species, 36% horizon-spanning species)
-  // so crossing RADIUS.treesNear never pops or double-spawns a tree.
+  // Prominent mix of @madebywild tiered watercolor spruces (~52%) + soft
+  // painterly broadleaf beeches, golden ginkgos, and warm sienna maples (~48%)!
   const warmWave = 0.5 + 0.5 * Math.sin(x * 0.028 - z * 0.024 + 1.7);
   let species;
   let tier;
   if (h3 < 0.64) {
     tier = 'near';
-    if (bankDist < 10.5 && h4 < 0.34) {
-      species = 'ginkgo';
-    } else if (h4 < 0.14) {
+    if (h4 < 0.14) {
       species = 'sapling';
-    } else if (h4 < 0.48) {
+    } else if (h4 < 0.38) {
+      species = 'spruce';
+    } else if (h4 < 0.58) {
+      species = 'tallSpruce';
+    } else if (h4 < 0.76) {
       species = 'beech';
-    } else if (h4 < 0.72) {
-      species = 'tallBeech';
-    } else if (h4 < 0.72 + 0.16 * warmWave) {
+    } else if (h4 < 0.76 + 0.15 * warmWave) {
       species = 'ginkgo';
-    } else if (h4 < 0.88 + 0.07 * warmWave) {
-      species = 'mapleOrange';
     } else {
-      species = 'mapleRed';
+      species = 'mapleOrange';
     }
   } else {
     tier = 'far';
-    if (h4 < 0.66) species = 'farBeech';
-    else if (h4 < 0.85) species = 'farGold';
-    else species = 'farMaple';
+    if (h4 < 0.56) species = 'farSpruce';
+    else if (h4 < 0.84) species = 'farBeech';
+    else species = 'farGold';
   }
 
   const meta = SPECIES_META[species];
-  const scale = (0.86 + h5 * 0.34) * 1.48;
+  const scale = (0.86 + h5 * 0.34) * 1.38;
   const rot = hash2(gx, gz, 7) * Math.PI * 2;
-  const variant = Math.floor(hash2(gx, gz, 8) * 3);
+  const variant = Math.floor(hash2(gx, gz, 8) * 2);
 
   const site = {
     gx,
@@ -214,6 +206,7 @@ export function getRawTreeSite(gx, gz) {
     variant,
     species,
     tier,
+    conifer: meta.conifer,
     crownBase: meta.crownBase * scale,
     crownTop: meta.crownTop * scale,
     crownRadius: meta.radius * scale,
@@ -224,7 +217,6 @@ export function getRawTreeSite(gx, gz) {
   return site;
 }
 
-// Query neighboring crowns around (gx, gz) for Crown Shyness channel carving.
 export function getNeighborSites(gx, gz, selfX, selfZ, maxDist = 16.0) {
   const out = [];
   const rCells = Math.ceil(maxDist / TREE_CELL);
@@ -237,87 +229,54 @@ export function getNeighborSites(gx, gz, selfX, selfZ, maxDist = 16.0) {
       const ddx = nb.x - selfX;
       const ddz = nb.z - selfZ;
       const d2 = ddx * ddx + ddz * ddz;
-      if (d2 > 0.01 && d2 < maxD2) {
-        out.push(nb);
-      }
+      if (d2 > 0.01 && d2 < maxD2) out.push(nb);
     }
   }
   return out;
 }
 
-// Deterministic sub-crown foliage clouds (representing the 6-7 main ascending
-// beech limbs' outer leaf plates, with bare inner boughs and crown-shyness
-// pullback against neighboring crowns!).
 const cloudCache = new Map();
 export function getTreeCrownClouds(site) {
   const key = `${site.gx},${site.gz}`;
   if (cloudCache.has(key)) return cloudCache.get(key);
   if (cloudCache.size > 12000) cloudCache.clear();
 
-  const neighbors = getNeighborSites(site.gx, site.gz, site.x, site.z, site.crownRadius * 3.1);
   const clouds = [];
   const H = site.crownTop - site.crownBase;
   const R = site.crownRadius;
-  const nLimbs = site.species === 'sapling' ? 5 : 7;
 
-  for (let k = 0; k < nLimbs; k++) {
-    const hSeed = hash2(site.gx * 13 + k, site.gz * 17 - k, 19);
-    const frac = (k + 0.45) / nLimbs;
-    const ang = site.rot + k * 2.39996 + (hSeed - 0.5) * 0.35;
-    const reach = R * (0.52 + 0.36 * Math.sin(Math.PI * Math.pow(frac, 0.72)));
-    let cx = site.x + Math.cos(ang) * reach;
-    let cz = site.z + Math.sin(ang) * reach;
-    const cy = site.y + site.crownBase + H * (0.26 + 0.66 * frac);
-    let cr = R * (0.34 + 0.10 * hSeed);
-
-    // Crown shyness: pull limb cloud back from shared Voronoi midplane with neighbors
-    // so a crisp 0.7m-1.3m ragged sky channel stays open between crowns!
-    let culled = false;
-    for (let ni = 0; ni < neighbors.length; ni++) {
-      const nb = neighbors[ni];
-      // Only tall/overlapping height tiers exhibit crown shyness with each other
-      if (cy < nb.y + nb.crownBase - 1.5 || cy > nb.y + nb.crownTop + 1.5) continue;
-      const vx = nb.x - site.x;
-      const vz = nb.z - site.z;
-      const dist = Math.hypot(vx, vz);
-      if (dist < 1e-3) continue;
-      const nx = vx / dist;
-      const nz = vz / dist;
-      // Weighted midline between the two crowns + ragged channel half-gap
-      const wSelf = R / (R + nb.crownRadius);
-      const channelGap = 0.52 + 0.28 * Math.sin(cx * 0.7 + cz * 0.9);
-      const maxAllowed = dist * wSelf - channelGap;
-      const proj = (cx - site.x) * nx + (cz - site.z) * nz;
-      if (proj + cr * 0.72 > maxAllowed) {
-        const pushBack = (proj + cr * 0.72) - maxAllowed;
-        cx -= nx * Math.min(pushBack, reach * 0.55);
-        cz -= nz * Math.min(pushBack, reach * 0.55);
-        cr *= Math.max(0.55, 1.0 - pushBack / (R * 1.1));
-        if (cr < 0.55) { culled = true; break; }
-      }
+  if (site.conifer) {
+    // Tiered conical spruce volume so ground cast shadows have authentic
+    // scalloped spruce silhouette (matching @madebywild's cast snow shadow!)
+    const TIERS = 5;
+    for (let k = 0; k < TIERS; k++) {
+      const frac = k / (TIERS - 1);
+      const cy = site.y + site.crownBase + H * (0.12 + 0.78 * frac);
+      const cr = R * (0.88 - 0.62 * frac);
+      clouds.push({ x: site.x, y: cy, z: site.z, r: Math.max(0.6, cr), density: site.leafDensity });
     }
-    if (!culled) {
-      clouds.push({ x: cx, y: cy, z: cz, r: cr, density: site.leafDensity });
+  } else {
+    for (let k = 0; k < 5; k++) {
+      const frac = (k + 0.4) / 5;
+      const ang = site.rot + k * 2.39996;
+      const reach = R * 0.48 * Math.sin(Math.PI * Math.pow(frac, 0.75));
+      clouds.push({
+        x: site.x + Math.cos(ang) * reach,
+        y: site.y + site.crownBase + H * (0.28 + 0.60 * frac),
+        z: site.z + Math.sin(ang) * reach,
+        r: R * 0.48,
+        density: site.leafDensity,
+      });
     }
   }
-
-  // Apex crown cap (slightly offset, open below so inner limbs stay dark/bare)
-  clouds.push({
-    x: site.x + Math.cos(site.rot) * R * 0.12,
-    y: site.y + site.crownBase + H * 0.88,
-    z: site.z + Math.sin(site.rot) * R * 0.12,
-    r: R * 0.42,
-    density: site.leafDensity * 0.95,
-  });
 
   cloudCache.set(key, clouds);
   return clouds;
 }
 
 // ============================================================================
-// Shared Shader Uniforms & GLSL Functions for Deep Opacity + Ground AO + Air
+// Shared Watercolor Glaze, Wet-Edge Shadow & Paper Aerial Wash GLSL
 // ============================================================================
-
 export const GLSL_FOREST_BAKE_PARS = /* glsl */ `
   uniform sampler2D uDeepSunMap;
   uniform vec3 uSunBakeOrigin;
@@ -337,10 +296,18 @@ export const GLSL_FOREST_BAKE_PARS = /* glsl */ `
   uniform float uAtmoHazeDensity;
   uniform float uAtmoShaftStrength;
   uniform float uAtmoTime;
+  uniform float uWinterMix;
 
-  // Returns vec3(directSunVis, greenTransmittedGlow, leafOpticalDepth)
+  // Organic capillary bleed wave so shadow & glaze boundaries look painted on wet paper!
+  float wcPaperBleed(vec2 p) {
+    return 0.55 * sin(p.x * 0.65 + p.y * 0.48) * cos(p.x * 0.37 - p.y * 0.71)
+         + 0.45 * sin(p.x * 1.85 - p.y * 1.42 + 1.7) * cos(p.y * 1.63 + p.x * 1.15);
+  }
+
   vec3 sampleForestDeepSun(vec3 worldPos) {
-    vec3 rel = worldPos - uSunBakeOrigin;
+    // Subtle brushstroke bleed along shadow edges!
+    float bleed = wcPaperBleed(worldPos.xz * 1.15) * 0.42;
+    vec3 rel = (worldPos + vec3(bleed, 0.0, -bleed * 0.8)) - uSunBakeOrigin;
     float u = dot(rel, uSunBakeRight) / (2.0 * uSunBakeHalfExtent) + 0.5;
     float v = dot(rel, uSunBakeUp)    / (2.0 * uSunBakeHalfExtent) + 0.5;
     float zSun = dot(rel, uSunBakeDir);
@@ -355,14 +322,13 @@ export const GLSL_FOREST_BAKE_PARS = /* glsl */ `
     float leafTotal = dom.b;
     float barkTotal = dom.a;
 
-    float span = max(zEntry - zExit, 1.1);
+    float span = max(zEntry - zExit, 1.2);
     float frac = clamp((zEntry - zSun) / span, 0.0, 1.0);
     float tauLeaf = leafTotal * frac;
     float tauBark = barkTotal * smoothstep(zEntry + 0.6, zEntry - 2.2, zSun);
 
-    float directVis = exp(-tauLeaf * 1.45 - tauBark * 3.2);
-    // Mid-depth leaves (tau ~ 0.5..2.6) glow with warm chlorophyll-filtered sun!
-    float transBand = tauLeaf * exp(-tauLeaf * 0.62) * exp(-tauBark * 2.2);
+    float directVis = exp(-tauLeaf * 1.35 - tauBark * 2.8);
+    float transBand = tauLeaf * exp(-tauLeaf * 0.65);
 
     return vec3(
       mix(1.0, directVis, edgeFade),
@@ -371,7 +337,6 @@ export const GLSL_FOREST_BAKE_PARS = /* glsl */ `
     );
   }
 
-  // Returns vec4(skyAO, contactAO, canopyBounce, riparianMoisture)
   vec4 sampleForestGroundBake(vec2 xz) {
     vec2 uv = (xz - uGroundBakeCenter) / (2.0 * uGroundBakeHalfExtent) + 0.5;
     float edge = smoothstep(0.01, 0.08, uv.x) * (1.0 - smoothstep(0.92, 0.99, uv.x))
@@ -386,77 +351,30 @@ export const GLSL_FOREST_BAKE_PARS = /* glsl */ `
     );
   }
 
-  // Volumetric morning sun-shafts (10 stratified jittered steps, first 8m clear!)
-  // + smooth atmospheric aerial perspective out to the 700m horizon.
+  // Ultra-fast analytical watercolor paper atmospheric glaze (120fps friendly:
+  // zero multi-step raymarch loop, washes distant ridges softly into the warm
+  // cream paper sky so background trees look like pale distant watercolor glazes!)
   vec3 applyForestAirLight(vec3 linearCol, vec3 worldPos, vec2 screenCoord) {
     vec3 toP = worldPos - cameraPosition;
     float dist = length(toP);
     vec3 rayDir = toP / max(dist, 1e-4);
 
-    // Henyey-Greenstein forward scattering phase toward the sun
-    float cosTheta = clamp(dot(rayDir, uSunBakeDir), -1.0, 1.0);
-    float g = 0.66;
-    float g2 = g * g;
-    float phase = (1.0 - g2) / (4.0 * 3.14159265 * pow(max(1.0 + g2 - 2.0 * g * cosTheta, 0.02), 1.5));
-    float miePhase = clamp(phase * 1.65, 0.0, 3.4);
+    float farDist = max(0.0, dist - 22.0);
+    float heightAtten = exp(-max(0.0, (worldPos.y + cameraPosition.y) * 0.5) * 0.010);
+    float density = mix(0.0030, 0.0046, uWinterMix) * (0.75 + uAtmoHazeDensity * 65.0);
+    float glaze = clamp(1.0 - exp(-farDist * density * heightAtten), 0.0, 0.88);
 
-    // Leave first 8 metres from eye crystal clear (as in akella's 24/Nest) so
-    // foreground foliage, water ripples, and flying birds stay crisp and dark!
-    float nearClear = 8.0;
-    float marchEnd = min(dist, 128.0);
-    vec3 shaftLight = vec3(0.0);
-    float marchTrans = 1.0;
-
-    if (marchEnd > nearClear + 0.5 && uAtmoShaftStrength > 0.01) {
-      // Interleaved gradient noise jitter (temporal-stable, zero grid banding)
-      float ign = fract(52.9829189 * fract(dot(screenCoord, vec2(0.06711056, 0.00583715))));
-      const int STEPS = 10;
-      float span = marchEnd - nearClear;
-      float ds = span / float(STEPS);
-
-      vec3 airAmbient = mix(uAtmoSkyMid, vec3(0.18, 0.34, 0.33), 0.48);
-      vec3 airSunCol = mix(uAtmoSunColor, vec3(1.0, 0.90, 0.68), 0.35);
-
-      for (int s = 0; s < STEPS; s++) {
-        float tRay = nearClear + (float(s) + ign) * ds;
-        vec3 sp = cameraPosition + rayDir * tRay;
-
-        // Haze thins smoothly upward above valley floor and drifts gently in patches
-        float relH = max(0.0, sp.y - (uSunBakeOrigin.y - 2.0));
-        float heightFalloff = exp(-relH * 0.048);
-        float drift = 0.78 + 0.22 * sin(sp.x * 0.042 + uAtmoTime * 0.16) * cos(sp.z * 0.038 - uAtmoTime * 0.12);
-        float sigma = uAtmoHazeDensity * heightFalloff * drift;
-
-        vec3 dom = sampleForestDeepSun(sp);
-        float sunVis = dom.x;
-        // Subtle emerald-gold glow in haze right beneath sunlit canopy leaves
-        vec3 stepLight = airAmbient * 0.26
-                       + airSunCol * (sunVis * (0.28 + miePhase * uAtmoShaftStrength))
-                       + vec3(0.24, 0.42, 0.22) * (dom.y * 0.35);
-
-        float stepExt = exp(-sigma * ds);
-        shaftLight += marchTrans * (1.0 - stepExt) * stepLight;
-        marchTrans *= stepExt;
-      }
-    }
-
-    // Long-range aerial perspective (beyond 32m out to 700m horizon) so distant
-    // ridges fade softly into teal-gold atmospheric depth instead of flat cutouts
-    float farDist = max(0.0, dist - 28.0);
-    float heightAtten = exp(-max(0.0, (worldPos.y + cameraPosition.y) * 0.5) * 0.012);
-    float farFog = 1.0 - exp(-farDist * 0.00205 * heightAtten);
-    farFog = clamp(farFog, 0.0, 0.78);
-
-    float sunAlign = pow(max(cosTheta, 0.0), 4.0);
-    vec3 horizonHaze = mix(
-      mix(uAtmoSkyMid, vec3(0.42, 0.62, 0.64), 0.32),
-      mix(uAtmoSkyBottom, uAtmoSunColor, 0.35),
-      clamp(sunAlign * 0.68 + 0.18, 0.0, 0.92)
+    float cosSun = max(dot(rayDir, uSunBakeDir), 0.0);
+    vec3 paperSky = mix(
+      mix(uAtmoSkyMid, uAtmoSkyBottom, 0.58),
+      mix(uAtmoSkyBottom, uAtmoSunColor, 0.25),
+      pow(cosSun, 3.0) * 0.65
     );
+    // In Winter mode, distant trees fade directly into warm raw watercolor paper (#efede5 after ACES)!
+    vec3 winterPaper = vec3(1.16, 1.13, 1.03);
+    vec3 targetWash = mix(paperSky * 0.96, winterPaper, uWinterMix * 0.88);
 
-    vec3 combined = linearCol * marchTrans + shaftLight;
-    combined = mix(combined, horizonHaze * 0.86, farFog);
-    return combined;
+    return mix(linearCol, targetWash, glaze);
   }
 `;
 
@@ -508,20 +426,21 @@ export function createForestBake() {
     uSunBakeOrigin: { value: new THREE.Vector3() },
     uSunBakeRight: { value: new THREE.Vector3(1, 0, 0) },
     uSunBakeUp: { value: new THREE.Vector3(0, 1, 0) },
-    uSunBakeDir: { value: new THREE.Vector3(60, 92, -120).normalize() },
+    uSunBakeDir: { value: new THREE.Vector3(92, 64, 38).normalize() },
     uSunBakeHalfExtent: { value: SUN_HALF_EXTENT },
 
     uGroundBakeMap: { value: groundBakeTex },
     uGroundBakeCenter: { value: new THREE.Vector2() },
     uGroundBakeHalfExtent: { value: GROUND_HALF_EXTENT },
 
-    uAtmoSunColor: { value: new THREE.Color('#ffd9a0') },
-    uAtmoSkyTop: { value: new THREE.Color('#4b8fce') },
-    uAtmoSkyMid: { value: new THREE.Color('#a8d0e4') },
-    uAtmoSkyBottom: { value: new THREE.Color('#f7c983') },
-    uAtmoHazeDensity: { value: 0.0046 },
-    uAtmoShaftStrength: { value: 0.88 },
+    uAtmoSunColor: { value: new THREE.Color('#fffaf0') },
+    uAtmoSkyTop: { value: new THREE.Color('#e6e4dc') },
+    uAtmoSkyMid: { value: new THREE.Color('#edeae2') },
+    uAtmoSkyBottom: { value: new THREE.Color('#f3f0e8') },
+    uAtmoHazeDensity: { value: 0.0055 },
+    uAtmoShaftStrength: { value: 0.85 },
     uAtmoTime: { value: 0 },
+    uWinterMix: { value: 1.0 },
   };
 
   let boulders = [];
@@ -540,7 +459,7 @@ export function createForestBake() {
     const cy = terrainHeight(cx, cz);
 
     const sDir = sunDir.clone().normalize();
-    if (sDir.y < 0.12) { sDir.y = 0.12; sDir.normalize(); }
+    if (sDir.y < 0.14) { sDir.y = 0.14; sDir.normalize(); }
     const sRight = new THREE.Vector3().crossVectors(upWorld, sDir).normalize();
     const sUp = new THREE.Vector3().crossVectors(sDir, sRight).normalize();
 
@@ -550,7 +469,6 @@ export function createForestBake() {
     uniforms.uSunBakeDir.value.copy(sDir);
     uniforms.uGroundBakeCenter.value.set(cx, cz);
 
-    // ---- 1. Clear buffers ----
     zMaxBuf.fill(-9999);
     zMinBuf.fill(9999);
     leafTauBuf.fill(0);
@@ -564,7 +482,6 @@ export function createForestBake() {
     const sunScale = SUN_TEX_SIZE / (2 * SUN_HALF_EXTENT);
     const gScale = GROUND_TEX_SIZE / (2 * GROUND_HALF_EXTENT);
 
-    // ---- 2. Gather deterministic trees in window & splat both maps ----
     const reach = GROUND_HALF_EXTENT + 22;
     const gx0 = Math.floor((cx - reach) / TREE_CELL);
     const gx1 = Math.ceil((cx + reach) / TREE_CELL);
@@ -576,12 +493,10 @@ export function createForestBake() {
         const site = getRawTreeSite(gx, gz);
         if (!site) continue;
 
-        // Ground Sky-AO & Root Contact-AO splat
         const gu = (site.x - (cx - GROUND_HALF_EXTENT)) * gScale;
         const gv = (site.z - (cz - GROUND_HALF_EXTENT)) * gScale;
         if (gu >= -24 && gu < GROUND_TEX_SIZE + 24 && gv >= -24 && gv < GROUND_TEX_SIZE + 24) {
-          // Canopy overhead sky occlusion dome
-          const domeR = site.crownRadius * 1.25 * gScale;
+          const domeR = site.crownRadius * 1.22 * gScale;
           const i0 = Math.max(0, Math.floor(gu - domeR));
           const i1 = Math.min(GROUND_TEX_SIZE - 1, Math.ceil(gu + domeR));
           const j0 = Math.max(0, Math.floor(gv - domeR));
@@ -595,13 +510,12 @@ export function createForestBake() {
               const r2 = (dx * dx + dy * dy) * invR2;
               if (r2 >= 1) continue;
               const w = (1 - r2) * (1 - r2);
-              skyOccBuf[row + i] += w * 0.48 * site.leafDensity;
-              bounceBuf[row + i] += w * 0.42;
+              skyOccBuf[row + i] += w * 0.42 * site.leafDensity;
+              bounceBuf[row + i] += w * 0.36;
             }
           }
 
-          // Tight trunk root-flare contact AO collar
-          const rootR = Math.max(1.8, site.trunkR * 5.2 * gScale);
+          const rootR = Math.max(1.6, site.trunkR * 5.0 * gScale);
           const ri0 = Math.max(0, Math.floor(gu - rootR));
           const ri1 = Math.min(GROUND_TEX_SIZE - 1, Math.ceil(gu + rootR));
           const rj0 = Math.max(0, Math.floor(gv - rootR));
@@ -615,12 +529,11 @@ export function createForestBake() {
               const r2 = (dx * dx + dy * dy) * invRootR2;
               if (r2 >= 1) continue;
               const w = 1 - r2;
-              contactOccBuf[row + i] = Math.max(contactOccBuf[row + i], w * w * 0.72);
+              contactOccBuf[row + i] = Math.max(contactOccBuf[row + i], w * w * 0.62);
             }
           }
         }
 
-        // Deep Sun Opacity Map splat: limb clouds (with crown shyness!) + trunk
         const clouds = getTreeCrownClouds(site);
         for (let ci = 0; ci < clouds.length; ci++) {
           const cl = clouds[ci];
@@ -649,53 +562,23 @@ export function createForestBake() {
               const r2 = (dx * dx + dy * dy) * invR2;
               if (r2 >= 1) continue;
               const chord = Math.sqrt(1 - r2);
-              // Leaf-plate clumping modulation so light breaks into crisp dappled sun flecks
-              const gapMod = 0.62 + 0.52 * Math.sin(i * 0.85 + ci * 1.7) * Math.cos(j * 0.85 - ci * 1.3);
-              const tauAdd = chord * cl.density * 1.18 * Math.max(0.18, gapMod);
               const idx = row + i;
               const zTop = zSun + cl.r * chord;
               const zBot = zSun - cl.r * chord;
               if (zTop > zMaxBuf[idx]) zMaxBuf[idx] = zTop;
               if (zBot < zMinBuf[idx]) zMinBuf[idx] = zBot;
-              leafTauBuf[idx] += tauAdd;
-            }
-          }
-        }
-
-        // Splat trunk bole into bark opacity channel (5 samples along bole)
-        const boleTop = site.crownBase + (site.crownTop - site.crownBase) * 0.42;
-        for (let s = 0; s < 5; s++) {
-          const py = site.y + boleTop * ((s + 0.5) / 5);
-          const rx = site.x - cx;
-          const ry = py - cy;
-          const rz = site.z - cz;
-          const uPix = (rx * sRight.x + ry * sRight.y + rz * sRight.z + SUN_HALF_EXTENT) * sunScale;
-          const vPix = (rx * sUp.x + ry * sUp.y + rz * sUp.z + SUN_HALF_EXTENT) * sunScale;
-          const zSun = rx * sDir.x + ry * sDir.y + rz * sDir.z;
-          const rPix = Math.max(0.85, site.trunkR * 1.6 * sunScale);
-          const i0 = Math.max(0, Math.floor(uPix - rPix));
-          const i1 = Math.min(SUN_TEX_SIZE - 1, Math.ceil(uPix + rPix));
-          const j0 = Math.max(0, Math.floor(vPix - rPix));
-          const j1 = Math.min(SUN_TEX_SIZE - 1, Math.ceil(vPix + rPix));
-          for (let j = j0; j <= j1; j++) {
-            const row = j * SUN_TEX_SIZE;
-            for (let i = i0; i <= i1; i++) {
-              const idx = row + i;
-              if (zSun + 0.4 > zMaxBuf[idx]) zMaxBuf[idx] = zSun + 0.4;
-              if (zSun - 0.4 < zMinBuf[idx]) zMinBuf[idx] = zSun - 0.4;
-              barkTauBuf[idx] = Math.min(1.5, barkTauBuf[idx] + 0.55);
+              leafTauBuf[idx] += chord * cl.density * 1.15;
             }
           }
         }
       }
     }
 
-    // ---- 3. Splat Boulder Contact AO into uGroundBakeMap ----
     for (let bi = 0; bi < boulders.length; bi++) {
       const b = boulders[bi];
       const gu = (b.x - (cx - GROUND_HALF_EXTENT)) * gScale;
       const gv = (b.z - (cz - GROUND_HALF_EXTENT)) * gScale;
-      const rad = Math.max(1.4, b.r * 1.45 * gScale);
+      const rad = Math.max(1.3, b.r * 1.4 * gScale);
       if (gu + rad < 0 || gu - rad >= GROUND_TEX_SIZE || gv + rad < 0 || gv - rad >= GROUND_TEX_SIZE) continue;
       const i0 = Math.max(0, Math.floor(gu - rad));
       const i1 = Math.min(GROUND_TEX_SIZE - 1, Math.ceil(gu + rad));
@@ -710,13 +593,11 @@ export function createForestBake() {
           const r2 = (dx * dx + dy * dy) * invR2;
           if (r2 >= 1) continue;
           const w = 1 - r2;
-          contactOccBuf[row + i] = Math.max(contactOccBuf[row + i], w * w * 0.68);
+          contactOccBuf[row + i] = Math.max(contactOccBuf[row + i], w * w * 0.58);
         }
       }
     }
 
-    // ---- 4. Dilate valid zMax/zMin 1 texel into empty sky neighbors so hardware
-    //         LinearFilter never interpolates against -9999 sentinel values ----
     for (let j = 0; j < SUN_TEX_SIZE; j++) {
       const row = j * SUN_TEX_SIZE;
       for (let i = 0; i < SUN_TEX_SIZE; i++) {
@@ -737,11 +618,9 @@ export function createForestBake() {
               }
             }
           }
-          const zDefMax = cnt > 0 ? sumMax / cnt : 12.0;
-          const zDefMin = cnt > 0 ? sumMin / cnt : 2.0;
           const o = idx * 4;
-          sunHalfData[o] = toHalf(zDefMax);
-          sunHalfData[o + 1] = toHalf(zDefMin);
+          sunHalfData[o] = toHalf(cnt > 0 ? sumMax / cnt : 12.0);
+          sunHalfData[o + 1] = toHalf(cnt > 0 ? sumMin / cnt : 2.0);
           sunHalfData[o + 2] = 0;
           sunHalfData[o + 3] = 0;
         } else {
@@ -755,10 +634,9 @@ export function createForestBake() {
     }
     deepSunTex.needsUpdate = true;
 
-    // ---- 5. Pack Ground Sky-AO & Contact-AO Byte Texture ----
     for (let i = 0; i < groundPixels; i++) {
-      const skyAO = Math.max(0.36, 1.0 - Math.min(0.64, skyOccBuf[i] * 0.58));
-      const contactAO = Math.max(0.24, 1.0 - contactOccBuf[i]);
+      const skyAO = Math.max(0.45, 1.0 - Math.min(0.55, skyOccBuf[i] * 0.52));
+      const contactAO = Math.max(0.32, 1.0 - contactOccBuf[i]);
       const bounce = Math.min(1.0, bounceBuf[i] * 0.55);
       const o = i * 4;
       groundByteData[o] = Math.round(skyAO * 255);
@@ -783,11 +661,11 @@ export function createForestBake() {
         uniforms.uAtmoSkyBottom.value.copy(world.PALETTE.skyBottom);
 
         const key = world.getAtmosphereKey ? world.getAtmosphereKey() : 'golden';
-        const targetHaze = key === 'morning' ? 0.0064 : key === 'golden' ? 0.0046 : key === 'twilight' ? 0.0052 : 0.0028;
-        const targetShaft = key === 'morning' ? 1.05 : key === 'golden' ? 0.88 : key === 'twilight' ? 0.65 : 0.46;
-        const k = 1 - Math.exp(-dt * 2.5);
+        const targetWinter = key === 'winter' ? 1.0 : 0.0;
+        const targetHaze = key === 'morning' ? 0.0062 : key === 'winter' ? 0.0055 : 0.0040;
+        const k = 1 - Math.exp(-dt * 2.8);
+        uniforms.uWinterMix.value = THREE.MathUtils.lerp(uniforms.uWinterMix.value, targetWinter, k);
         uniforms.uAtmoHazeDensity.value = THREE.MathUtils.lerp(uniforms.uAtmoHazeDensity.value, targetHaze, k);
-        uniforms.uAtmoShaftStrength.value = THREE.MathUtils.lerp(uniforms.uAtmoShaftStrength.value, targetShaft, k);
       }
 
       const camX = camera.position.x;

@@ -1,32 +1,31 @@
 # Architecture & Rendering Pipeline (`forest-scene`)
 
-Procedural 3D woodland & brook engine built with Three.js (`r169`) and zero external art assets, architected around physical light transport, botanical growth rules, and GPU overdraw/fragment discipline inspired by Yuri Artiukh's Codevember 2026 Day 24 (*Nest*).
+Procedural 3D mixed-media watercolor woodland & stream canvas built with Three.js (`r169`) and zero external art assets, implementing `@madebywild`'s 7-stage **Mixed Media on Digital Canvas** pipeline alongside layer-isolated GPU refraction and spatial streaming.
 
-## 1. Ecological Lattice & Crown Shyness (`src/forestBake.js`, `src/trees.js`)
+## 1. Mixed-Media Watercolor & Gouache Brush Assets (`src/textures.js`)
 
-- **Deterministic Spatial Lattice (`TREE_CELL = 8.8m`)**: Tree sites (`getRawTreeSite(gx, gz)`) are derived purely from integer lattice coordinates rather than sequential global RNG draws. Streaming chunks, shadow/AO bakers, and neighbor queries see identical world coordinates independent of build order.
-- **Crown Shyness**: Each tree queries its surrounding lattice neighbors (`getNeighborSites`). Sub-crown limb clouds and trunk lean vectors pull back from shared Voronoi midplanes between adjacent crowns, preserving `0.7m–1.3m` ragged open sky channels where volumetric sun shafts enter the woods.
+- **Expressive Brush-Stroke Sprites (`makeWatercolorStrokeTexture`)**: Synthesizes `512×512` sweeping conifer bough fans (`style: 'spruce'`) and rounded mop-brush foliage clusters (`style: 'broadleaf'`) via `drawSingleWatercolorDab`: 3-pass translucent glaze buildup, irregular puddle wobble, dry-brush bristle splits, internal water-bloom spots, wet-edge pigment meniscus darkening, and `14px` radial RGB dilation (`splitAlpha`) for clean mipmaps.
+- **300gsm Cold-Press Cotton Paper Map (`makePaperTexture`)**: Tileable `512×512` linear texture encoding cold-press cotton dimples (`R`), fine directional cellulose tooth (`G` to break graphite pencil lines), and handmade sizing mottling (`B`).
 
-## 2. Pipe-Model Botanical Trees & Morph LOD (`src/trees.js`, `src/textures.js`)
+## 2. `1 BASE MODEL → 2 POINTS → 3 STROKES` Woodland (`src/forestBake.js`, `src/trees.js`)
 
-- **Leonardo da Vinci Pipe Model (`r_parent² = ∑ r_child²`)**: Trees grow recursively from a buttress-flared bole up to a primary fork, spiraling `5–8` ascending primary limbs and `2–3` orders of progressively flattening lateral shoots. Post-order cross-section summation produces natural continuous taper from trunk foot to distal shoots.
-- **Bare Inner Limbs & 3D Pleated Leaf-Spray Plates**: Inner `45%` of every primary limb stays bare wood so dark branching boughs read inside the crown. Outer shoots hold `512×512` multi-leaf branchlet sprays (`makeLeafSprayTexture` with pleated midribs, parallel beech veins / ginkgo clefts / palmate maple veins, and dilated `splitAlpha` mipmaps) on V-pleated `4`-triangle 3D plates rather than camera-spinning coin billboards.
-- **Seamless Distance Morph LOD (`22m → 54m`)**: In the vertex shader, `56%` of leaf sprays (`keepRank > 0.44`) smoothly retract into their shoot attachment pivot `aSprayPivot` to zero area, while the remaining `44%` expand `1.42×` to preserve optical crown density with zero popping.
+- **Deterministic Lattice (`TREE_CELL = 9.2m`)**: Pure coordinate-hashed tree sites (`getRawTreeSite`) populate tiered conical spruces (`spruce`, `tallSpruce`, `sapling`, `farSpruce` ~52%) alongside painterly broadleaves (`beech`, `ginkgo`, `mapleOrange`, `farBeech`, `farGold` ~48%) with neighbor Crown Shyness.
+- **Scalloped Conifer Tiers & Broadleaf Clouds**:
+  - `growWatercolorSpruceVariant`: 12–15 drooping horizontal bough whorls sweeping nearly to the ground plus upward-flicked spire apex strokes (`~270` bold brush strokes = `~540` tris/tree for `120fps` headroom).
+  - `growWatercolorBroadleafVariant`: Pipe-Model tapered bole & bare inner limbs holding airy sub-crown clouds of sweeping mop-brush dabs (`~230` strokes/tree).
+- **`5 FLATTENED` Seamless Volume Normals**: Stroke cards encode smooth macro-crown volume normals (`aMacroCrown` & `normal`) instead of flat card normals, eliminating 3D X-intersection seams so overlapping brush marks fuse into continuous 2D painted washes while retaining full 3D parallax.
 
-## 3. Continuous Deep Opacity, Ground Contact AO & Volumetric Air (`src/forestBake.js`, `src/toon.js`, `src/world.js`)
+## 3. `4 WET COLOR` Glazes, Pooled Cobalt Shadows & `Winter` Canvas (`src/toon.js`, `src/world.js`, `src/forestBake.js`)
 
-- **4-Channel Continuous Deep Opacity Map (`uDeepSunMap`, `256×256` `RGBA16F`)**: Splatted in `< 10ms` in sun-ray orthographic space (`[zEntry, zExit, leafOpticalDepth, barkOpticalDepth]`, with 1-texel boundary dilation for clean hardware bilinear filtering).
-  - Outer leaves receive crisp warm sunlight; mid/inner crown leaves receive chlorophyll-filtered emerald transmitted light (`dom.y`) plus subsurface golden backlight; trunks, grass, boulders, and brook water receive continuous dappled canopy shadows.
-- **Ground Sky-AO & Contact-AO Map (`uGroundBakeMap`, `256×256` `RGBA8`)**: Encodes overhead canopy sky occlusion (`skyAO`), tight trunk-flare & boulder-footprint contact darkening (`contactAO`), and green canopy bounce so trunks, stones, grass roots, and wildflowers sit rooted in the soil.
-- **Volumetric Sun Shafts & Aerial Perspective (`applyForestAirLight`)**: Leaves the first `8.0m` from the camera crystal-clear to preserve foreground contrast, marches `10` interleaved-gradient-noise jittered steps (`8m → 128m`) through height-thinning drifting mist sampling `uDeepSunMap` once per step with Henyey-Greenstein forward scattering (`g = 0.66`), and blends distant `32m → 700m` ridges into directional horizon haze.
+- **3-Band Watercolor Glaze & Meniscus Ring**: Canopy and terrain shading quantizes smoothly into sunlit paper-reserve glazes, luminous mid washes, and cool ultramarine/cobalt shadow washes, accented by a wet-edge pigment meniscus darkening ring along wash & cast-shadow boundaries warped by `wcPaperBleed`.
+- **Dual-Season `Winter` Canvas (`uWinterMix`)**: Boots directly into `@madebywild`'s snowy cold-press cotton paper palette (`#efede5` paper sky & snow banks, `#adc4e2 → #6f90bf → #3e5c94` periwinkle-cobalt spruces, `#7490bc` pooled cobalt snow cast shadows, snow-capped boulders/bridge/lanterns, and `1,250` falling opaque white gouache snow specks), and transitions smoothly to `Golden`, `Morning`, `Noon`, and `Twilight` watercolor washes.
 
-## 4. GPU Frame Budget, MSAA & Layer-Isolated Refraction (`src/postprocess.js`, `src/stream.js`, `src/streaming.js`)
+## 4. `6 OUTLINE` + `7 PAPER OVERLAY` & GPU Efficiency (`src/postprocess.js`, `src/stream.js`, `src/streaming.js`)
 
-- **WebGL2 `4× MSAA` + `alphaToCoverage`**: `EffectComposer` renders into a `4×` multisampled `HalfFloatType` target while all `alphaTest` foliage enables `alphaToCoverage: true`, eliminating binary cutout aliasing while keeping hardware Early-Z active.
-- **Nearest-First Chunk Ordering (`src/streaming.js`)**: Loaded cells update negative `renderOrder` (`-92 .. -1`) outward from the camera so near trunks, crowns, and terrain prime the depth buffer before distant cells shade.
-- **Layer-Isolated Brook Refraction (`REFRACT_LAYER = 1`)**: `stream.captureRefraction` frustum-checks the water mesh first and renders **only** wet riverbed ground tiles, boulders, and submerged cobbles on `REFRACT_LAYER`, skipping `100%` of trees, grass, wildflowers, shrubs, garden architecture, sky, and particles (`> 90%` mesh & draw-call reduction vs. full-scene refraction).
+- **`WatercolorPaperPass` (`src/postprocess.js`)**: Runs after `4× MSAA` `HalfFloatType` rendering, half-res `UnrealBloomPass`, and `OutputPass` to apply `~0.55px` capillary fiber bleed, wobbly hand-tremor `2B` graphite pencil contours (`#544d45`) broken by paper tooth (`paper.g`), cold-press valley pigment granulation (`paper.r`), and warm cotton-paper reserve highlights.
+- **Layer-Isolated Brook Refraction (`REFRACT_LAYER = 1`)**: `stream.captureRefraction` frustum-checks the water ribbon and renders only wet riverbed ground tiles, boulders, and submerged cobbles (`98.2%` mesh reduction vs. full-scene redraw), paired with nearest-first negative `renderOrder` (`-92 .. -1`) for hardware Early-Z.
 
-## 5. Feathered Woodland Birds & Crafted Props (`src/particles.js`, `src/garden.js`)
+## 5. Gouache Particles, Snowy Owls & Garden Props (`src/particles.js`, `src/garden.js`)
 
-- **155-Feather Articulated Birds (`src/particles.js`)**: Built from `22` slotted primaries/secondaries and `50` stacked dark coverts per wing plus `11` fanned tail rectrices. A GPU 3-bone travelling wave drives slow deep downstrokes, tucked upstrokes with primary-shaft slotting, and long banking glides, with golden backlit feather transmission and dark barring.
-- **Japanese Cedar Bridge & Granite Lanterns (`src/garden.js`)**: Twin arched structural girders, woodgrain planks, abutment piers, bronze *giboshi* finials, and lathe-carved mossy granite *tōrō* lanterns.
+- **155-Feather Articulated Woodland / Snowy Owls**: GPU 3-bone wing-wave kinematics, slotted outer primaries, flap-glide flight cycles, and seasonal plumage transition.
+- **Cedar Footbridge & Granite Lanterns**: Arched structural girders, chamfered planks, *giboshi* finials, and lathe-carved *tōrō* stone lanterns.

@@ -39,6 +39,7 @@ export function createGrass(scene, { radius }) {
     metalness: 0.0,
     side: THREE.DoubleSide,
   });
+  mat.userData.isGrass = true;
   applyGrassWind(mat, { strength: 0.16 });
   keepAuthoredNormals(mat);
 

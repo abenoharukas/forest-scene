@@ -1,10 +1,15 @@
 import * as THREE from 'three';
 
-// Procedural botanical & mineral textures generated at load — zero external
-// art files, calibrated to natural reflectance & tonal histograms (as in
-// Yuri Artiukh's 24/Nest: a spray of four ovate leaves on a reddish twig,
-// pleated along their straight veins and mottled, with ~62% open sky around
-// the individual blades so crowns read as thousands of crisp real leaves).
+// ============================================================================
+// Mixed-Media Digital Watercolor & Gouache Texture Engine (`src/textures.js`)
+// Implements `@madebywild`'s painterly brush-stroke & cold-press paper assets:
+//   - `makeWatercolorStrokeTexture`: sweeping wet-on-dry watercolor & gouache
+//     brush dabs with feathered dry-brush bristle tips, irregular puddle
+//     silhouettes, pigment granulation, and wet-edge meniscus darkening.
+//   - `makePaperTexture`: seamless 512x512 300gsm cold-press cotton paper
+//     dimples (R), directional cellulose tooth for broken pencil lines (G),
+//     and warm sizing mottling (B).
+// ============================================================================
 
 function canvas(w, h) {
   const c = document.createElement('canvas');
@@ -13,25 +18,23 @@ function canvas(w, h) {
   return c;
 }
 
-function toTexture(c, { repeat = false } = {}) {
+function toTexture(c, { repeat = false, linear = false } = {}) {
   const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  if (!linear) tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   if (repeat) tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   return tex;
 }
 
-// Dilate leaf edge colours outward into the RGB map so hardware mipmaps never
-// bleed dark background borders, while keeping `alphaMap` razor-sharp around
-// each individual leaf blade!
+// Wide colour dilation into RGB background + crisp separate alphaMap + wet-edge
+// rim channel so overlapping brush strokes never show dark fringes at any mip!
 function splitAlpha(src, bg) {
   const { width: W, height: H } = src;
   const col = canvas(W, H);
   const cx = col.getContext('2d');
   cx.fillStyle = bg;
   cx.fillRect(0, 0, W, H);
-  // Wide multi-ring colour dilation so mip levels 2..7 stay pure leaf green/gold
-  for (const r of [10, 6, 3, 1.5]) {
+  for (const r of [14, 9, 5, 2.5, 1]) {
     for (let k = 0; k < 8; k++) {
       const a = (k / 8) * Math.PI * 2;
       cx.drawImage(src, Math.cos(a) * r, Math.sin(a) * r);
@@ -53,388 +56,266 @@ function splitAlpha(src, bg) {
   return { map: toTexture(col), alphaMap };
 }
 
-function shadeTopDown(ctx, W, H, topA = 0.12, botA = 0.22) {
-  ctx.globalCompositeOperation = 'source-atop';
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, `rgba(255,250,215,${topA})`);
-  g.addColorStop(0.58, 'rgba(0,0,0,0)');
-  g.addColorStop(1, `rgba(10,20,8,${botA})`);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
-  ctx.globalCompositeOperation = 'source-over';
+// ============================================================================
+// 1. 300gsm Cold-Press Cotton Watercolor Paper Texture (`makePaperTexture`)
+// ============================================================================
+export function makePaperTexture() {
+  const S = 512;
+  const c = canvas(S, S);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = 'rgb(128, 128, 128)';
+  ctx.fillRect(0, 0, S, S);
+
+  const img = ctx.getImageData(0, 0, S, S);
+  const d = img.data;
+
+  // Deterministic tileable multi-octave paper heightfield + directional fibers
+  const hash = (ix, iy, seed) => {
+    const x = ((ix % S) + S) % S;
+    const y = ((iy % S) + S) % S;
+    let h = Math.imul(x, 0x27d4eb2d) ^ Math.imul(y, 0x165667b1) ^ Math.imul(seed, 0x9e3779b9);
+    h ^= h >>> 15;
+    h = Math.imul(h, 0x85ebca6b);
+    h ^= h >>> 13;
+    return ((h >>> 0) / 4294967296);
+  };
+
+  const tileNoise = (px, py, cell, seed) => {
+    const gx = px / cell, gy = py / cell;
+    const ix = Math.floor(gx), iy = Math.floor(gy);
+    const fx = gx - ix, fy = gy - iy;
+    const ux = fx * fx * (3 - 2 * fx);
+    const uy = fy * fy * (3 - 2 * fy);
+    const period = Math.max(1, Math.round(S / cell));
+    const wrap = (v) => ((v % period) + period) % period;
+    const a = hash(wrap(ix), wrap(iy), seed);
+    const b = hash(wrap(ix + 1), wrap(iy), seed);
+    const c0 = hash(wrap(ix), wrap(iy + 1), seed);
+    const d0 = hash(wrap(ix + 1), wrap(iy + 1), seed);
+    return (a + (b - a) * ux) + ((c0 + (d0 - c0) * ux) - (a + (b - a) * ux)) * uy;
+  };
+
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      // R: Cold-press dimple valleys & hills (~6px-16px cotton press pockets)
+      const n1 = tileNoise(x, y, 16, 11);
+      const n2 = tileNoise(x, y, 8, 23);
+      const n3 = tileNoise(x, y, 4, 37);
+      // Inverted cellular-like dimple feel
+      const dimple = 0.50 * n1 + 0.32 * n2 + 0.18 * n3;
+
+      // G: Fine crisp cellulose fiber tooth (~1.5px-3px) to break pencil lines!
+      const f1 = tileNoise(x * 2, y, 4, 53);
+      const f2 = tileNoise(x, y * 2, 4, 71);
+      const fine = hash(x, y, 97);
+      const tooth = 0.44 * f1 + 0.36 * f2 + 0.20 * fine;
+
+      // B: Broad warm sizing & wash mottling (~64px)
+      const sizing = 0.6 * tileNoise(x, y, 64, 109) + 0.4 * tileNoise(x, y, 32, 131);
+
+      const o = (y * S + x) * 4;
+      d[o] = Math.max(0, Math.min(255, Math.round(dimple * 255)));
+      d[o + 1] = Math.max(0, Math.min(255, Math.round(tooth * 255)));
+      d[o + 2] = Math.max(0, Math.min(255, Math.round(sizing * 255)));
+      d[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return toTexture(c, { repeat: true, linear: true });
 }
 
 // ============================================================================
-// 1. Authentic 4-Leaf Botanical Twig Spray (`makeLeafSprayTexture`)
-//    Matches 24/Nest ("a spray of four ovate leaves on a reddish twig, pleated
-//    along their straight veins and mottled"):
-//    - ONLY 4-5 distinct, cleanly separated leaves on a slender sympodial
-//      reddish-brown twig (~62% open alpha sky around & between blades!).
-//    - Accordion inter-vein pleat bevels + crenate-serrate beech margins +
-//      botanical mottling calibrated to real leaf photography.
+// 2. Expressive Watercolor / Gouache Brush-Stroke Sprites (`3 STROKES`)
+//    Draws layered wet-wash brush sweeps with:
+//      - Ragged organic watercolor puddle boundaries;
+//      - Feathered dry-brush bristle splits at the outer tip;
+//      - Subtle wet-edge pigment meniscus ring (`4 WET COLOR`) where pigment
+//        pools slightly darker along drying stroke edges!
 // ============================================================================
-
-function drawCorrugatedBeechLeaf(ctx, x, y, ang, len, palette) {
-  const shadeCol = new THREE.Color(palette[0]);
-  const midCol = new THREE.Color(palette[1]);
-  const sunCol = new THREE.Color(palette[2]);
-
-  const leafHueJit = (Math.random() - 0.5) * 0.035;
-  const leafLightJit = (Math.random() - 0.5) * 0.06;
-  const cDark = shadeCol.clone().offsetHSL(leafHueJit, 0.02, leafLightJit * 0.6);
-  const cMid = midCol.clone().offsetHSL(leafHueJit, 0.02, leafLightJit);
-  const cBright = sunCol.clone().offsetHSL(leafHueJit - 0.01, 0.04, leafLightJit);
-
-  const w = len * (0.315 + (Math.random() - 0.5) * 0.03);
+function drawSingleWatercolorDab(ctx, x0, y0, ang, len, width, baseHex, edgeHex, alpha = 0.88) {
+  const ph1 = Math.random() * 6.28;
+  const ph2 = Math.random() * 6.28;
+  const curve = (Math.random() - 0.5) * 0.24;
 
   ctx.save();
-  ctx.translate(x, y);
+  ctx.translate(x0, y0);
   ctx.rotate(ang);
 
-  // Slender reddish-brown petiole stalk
-  const pet = len * 0.11;
-  ctx.strokeStyle = '#6c3f26';
-  ctx.lineWidth = Math.max(1.8, len * 0.020);
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(pet, 0);
-  ctx.stroke();
-
-  ctx.translate(pet, 0);
-  const L = len * 0.89;
-  const VEINS = 8;
-
-  // Ovate-acuminate Fagus sylvatica outline with crisp vein-tip marginal teeth
-  const leafWidthAt = (t) => {
-    const body = Math.sin(Math.PI * Math.pow(t, 0.74)) * (1 - 0.16 * t * t);
-    // Subtle serration peaks aligned with the 8 parallel lateral veins!
-    const tooth = 1 + 0.042 * Math.max(0, Math.sin(t * Math.PI * VEINS * 2 - 0.4));
-    return w * body * tooth;
-  };
-
-  const traceOutline = () => {
-    const STEPS = 40;
+  const traceDab = (inset = 0, jitterX = 0, jitterY = 0) => {
+    const N = 34;
     ctx.beginPath();
-    ctx.moveTo(0, 0);
-    for (let i = 1; i <= STEPS; i++) {
-      const t = i / STEPS;
-      ctx.lineTo(t * L, -leafWidthAt(t));
+    ctx.moveTo(jitterX, jitterY);
+    for (let i = 1; i <= N; i++) {
+      const t = i / N;
+      const archY = Math.sin(t * Math.PI) * len * curve;
+      // Blunt-rounded loaded brush belly, tapering to irregular dry-brush tip
+      const env = Math.pow(Math.sin(Math.PI * Math.pow(t, 0.65)), 0.72);
+      const puddleWobble = 1
+        + 0.16 * Math.sin(t * 13.0 + ph1)
+        + 0.10 * Math.cos(t * 27.0 + ph2);
+      // Bristle notch splits near tip (t > 0.72)
+      const tipBristle = t > 0.70 ? 0.82 + 0.28 * Math.sin(t * 48.0 + ph1 * 2.0) : 1.0;
+      const w = Math.max(0, width * env * puddleWobble * tipBristle - inset);
+      ctx.lineTo(t * len + jitterX, archY - w + jitterY);
     }
-    ctx.lineTo(L, 0);
-    for (let i = STEPS; i >= 1; i--) {
-      const t = i / STEPS;
-      ctx.lineTo(t * L, leafWidthAt(t));
+    for (let i = N; i >= 1; i--) {
+      const t = i / N;
+      const archY = Math.sin(t * Math.PI) * len * curve;
+      const env = Math.pow(Math.sin(Math.PI * Math.pow(t, 0.65)), 0.72);
+      const puddleWobble = 1
+        + 0.16 * Math.cos(t * 11.0 + ph2)
+        + 0.11 * Math.sin(t * 25.0 + ph1);
+      const tipBristle = t > 0.70 ? 0.82 + 0.28 * Math.cos(t * 44.0 + ph2 * 2.0) : 1.0;
+      const w = Math.max(0, width * env * puddleWobble * tipBristle - inset);
+      ctx.lineTo(t * len + jitterX, archY + w + jitterY);
     }
     ctx.closePath();
   };
 
-  // Base lamina fill: two-sided dihedral fold across the central midrib
-  ctx.save();
-  traceOutline();
-  ctx.clip();
-
-  // Upper half (-Y) catches slightly more sky/sun; lower half (+Y) deeper green
-  const gTop = ctx.createLinearGradient(0, -w, L * 0.85, 0);
-  gTop.addColorStop(0, `#${cBright.getHexString()}`);
-  gTop.addColorStop(0.65, `#${cMid.getHexString()}`);
-  gTop.addColorStop(1, `#${cDark.getHexString()}`);
-  ctx.fillStyle = gTop;
-  ctx.fillRect(0, -w * 1.2, L * 1.05, w * 1.2);
-
-  const gBot = ctx.createLinearGradient(0, 0, L * 0.85, w);
-  gBot.addColorStop(0, `#${cDark.getHexString()}`);
-  gBot.addColorStop(0.55, `#${cMid.getHexString()}`);
-  gBot.addColorStop(1, `#${cBright.clone().lerp(cMid, 0.35).getHexString()}`);
-  ctx.fillStyle = gBot;
-  ctx.fillRect(0, 0, L * 1.05, w * 1.2);
-
-  // Accordion corrugated pleat panels between straight parallel lateral veins!
-  for (let v = 0; v < VEINS; v++) {
-    const t0 = (v + 0.35) / (VEINS + 0.7);
-    const t1 = (v + 1.35) / (VEINS + 0.7);
-    const x0 = t0 * L;
-    const x1 = t1 * L;
-    const slant = L * 0.155;
-
-    for (const side of [-1, 1]) {
-      const yMax = side * w * 1.15;
-      // Lit ridge slope of the inter-vein pleat
-      const pGrad = ctx.createLinearGradient(x0, 0, x1 + slant * 0.5, yMax * 0.5);
-      pGrad.addColorStop(0, 'rgba(14, 26, 8, 0.22)');
-      pGrad.addColorStop(0.42, 'rgba(242, 250, 178, 0.20)');
-      pGrad.addColorStop(0.88, 'rgba(18, 32, 10, 0.16)');
-      pGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = pGrad;
-      ctx.beginPath();
-      ctx.moveTo(x0, 0);
-      ctx.lineTo(x0 + slant, yMax);
-      ctx.lineTo(x1 + slant, yMax);
-      ctx.lineTo(x1, 0);
-      ctx.closePath();
-      ctx.fill();
-
-      // Fine pale-chartreuse lateral vein line
-      ctx.strokeStyle = 'rgba(220, 236, 156, 0.34)';
-      ctx.lineWidth = Math.max(0.9, len * 0.0085);
-      ctx.beginPath();
-      ctx.moveTo(x0, 0);
-      ctx.lineTo(x0 + slant, side * leafWidthAt(Math.min(0.96, t0 + 0.13)) * 0.97);
-      ctx.stroke();
-    }
-  }
-
-  // Natural botanical mottling & warm translucent margin rim
-  for (let m = 0; m < 7; m++) {
-    const mx = (0.15 + Math.random() * 0.72) * L;
-    const my = (Math.random() - 0.5) * w * 1.3;
-    const mr = len * (0.08 + Math.random() * 0.12);
-    const mg = ctx.createRadialGradient(mx, my, 1, mx, my, mr);
-    const warmSpot = Math.random() < 0.55;
-    mg.addColorStop(0, warmSpot ? 'rgba(232, 224, 118, 0.16)' : 'rgba(20, 36, 12, 0.16)');
-    mg.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = mg;
-    ctx.beginPath();
-    ctx.arc(mx, my, mr, 0, Math.PI * 2);
+  // Multi-glaze translucent watercolor wash buildup (gives authentic hand-painted transparency!)
+  ctx.fillStyle = baseHex;
+  for (let pass = 0; pass < 3; pass++) {
+    ctx.globalAlpha = (alpha * 0.46) + pass * 0.12;
+    traceDab(pass * 2.2, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3);
     ctx.fill();
   }
 
-  // Crisp straight central midrib tapering to apex
-  ctx.strokeStyle = 'rgba(218, 228, 154, 0.58)';
-  ctx.lineWidth = Math.max(1.3, len * 0.015);
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(L * 0.95, 0);
+  // Wet-edge meniscus pigment ring (`4 WET COLOR`: subtle darker edge where water dries!)
+  ctx.globalAlpha = 0.34;
+  ctx.strokeStyle = edgeHex;
+  ctx.lineWidth = Math.max(2.0, width * 0.09);
+  ctx.lineJoin = 'round';
+  traceDab(1.0, 0, 0);
   ctx.stroke();
 
-  ctx.restore();
-
-  // Subtle sunlit margin outline so individual leaf silhouettes stay razor-crisp
-  traceOutline();
-  ctx.strokeStyle = `rgba(198, 220, 124, 0.24)`;
-  ctx.lineWidth = 1.1;
-  ctx.stroke();
-
-  ctx.restore();
-}
-
-function drawCorrugatedGinkgoLeaf(ctx, x, y, ang, len, palette) {
-  const c0 = new THREE.Color(palette[0]);
-  const c1 = new THREE.Color(palette[1]);
-  const c2 = new THREE.Color(palette[2]);
-
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(ang);
-
-  const pet = len * 0.26;
-  ctx.strokeStyle = '#75542b';
-  ctx.lineWidth = Math.max(1.6, len * 0.019);
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(pet, 0);
-  ctx.stroke();
-
-  ctx.translate(pet, 0);
-  const R = len * 0.76;
-  const half = 0.66 + (Math.random() - 0.5) * 0.10;
-  const notch = 0.13;
-
-  const g = ctx.createRadialGradient(R * 0.15, 0, R * 0.05, R * 0.58, 0, R * 0.98);
-  g.addColorStop(0, `#${c0.getHexString()}`);
-  g.addColorStop(0.52, `#${c1.getHexString()}`);
-  g.addColorStop(1, `#${c2.getHexString()}`);
-
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  for (let i = 0; i <= 14; i++) {
-    const a = -half + (-notch + half) * (i / 14);
-    const rr = R * (0.95 + 0.05 * Math.sin(i * 2.5));
-    ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-  }
-  ctx.lineTo(R * 0.64, 0);
-  for (let i = 0; i <= 14; i++) {
-    const a = notch + (half - notch) * (i / 14);
-    const rr = R * (0.95 + 0.05 * Math.cos(i * 2.3));
-    ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-  }
-  ctx.closePath();
-  ctx.fillStyle = g;
-  ctx.fill();
-
-  // Radiating pleated fan ribs
-  for (let k = -9; k <= 9; k++) {
-    if (k === 0) continue;
-    const a = (k / 9.5) * half;
-    ctx.strokeStyle = k % 2 === 0 ? 'rgba(255, 244, 182, 0.25)' : 'rgba(128, 86, 18, 0.20)';
-    ctx.lineWidth = 1.1;
+  // Dry-brush bristle streaks extending out the tip (`3 STROKES` expressive flicks!)
+  const BRISTLES = 9;
+  for (let b = 0; b < BRISTLES; b++) {
+    const bt = (b / (BRISTLES - 1)) * 2 - 1;
+    const startT = 0.52 + Math.random() * 0.22;
+    const endT = 0.92 + Math.random() * 0.16;
+    const yOff = bt * width * 0.52;
+    ctx.globalAlpha = 0.45 + Math.random() * 0.35;
+    ctx.strokeStyle = b % 3 === 0 ? edgeHex : baseHex;
+    ctx.lineWidth = 1.6 + Math.random() * 3.4;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(R * 0.06, 0);
-    ctx.lineTo(Math.cos(a) * R * 0.93, Math.sin(a) * R * 0.93);
+    ctx.moveTo(startT * len, yOff * 0.75);
+    ctx.quadraticCurveTo(
+      ((startT + endT) * 0.5) * len,
+      yOff * 0.85 + Math.sin(ph1) * 4,
+      endT * len,
+      yOff * 0.48 + (Math.random() - 0.5) * 8
+    );
     ctx.stroke();
   }
-  ctx.restore();
-}
 
-function drawCorrugatedMapleLeaf(ctx, x, y, ang, len, palette) {
-  const c0 = new THREE.Color(palette[0]);
-  const c1 = new THREE.Color(palette[1]);
-  const c2 = new THREE.Color(palette[2]);
-
+  // Subtle internal water-bloom / pigment granulation spots
   ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(ang);
-
-  const pet = len * 0.22;
-  ctx.strokeStyle = '#6c3120';
-  ctx.lineWidth = Math.max(1.6, len * 0.018);
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(pet, 0);
-  ctx.stroke();
-
-  ctx.translate(pet + len * 0.36, 0);
-  const R = len * 0.56;
-  const g = ctx.createRadialGradient(-R * 0.18, 0, R * 0.06, 0, 0, R * 1.05);
-  g.addColorStop(0, `#${c0.getHexString()}`);
-  g.addColorStop(0.55, `#${c1.getHexString()}`);
-  g.addColorStop(1, `#${c2.getHexString()}`);
-
-  ctx.beginPath();
-  const N = 72;
-  for (let i = 0; i <= N; i++) {
-    const a = -Math.PI + (i / N) * Math.PI * 2;
-    const forward = 0.56 + 0.44 * Math.cos(a * 0.5);
-    const lobe = Math.pow(Math.abs(Math.cos(2.5 * a)), 0.45);
-    const serrate = 1 + 0.055 * Math.sin(a * 23);
-    const rad = R * (0.26 + 0.74 * lobe) * forward * serrate;
-    const px = Math.cos(a) * rad;
-    const py = Math.sin(a) * rad;
-    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
-  }
-  ctx.closePath();
-  ctx.fillStyle = g;
-  ctx.fill();
-
-  ctx.strokeStyle = 'rgba(255, 226, 168, 0.34)';
-  ctx.lineWidth = 1.15;
-  for (const va of [-1.24, -0.62, 0, 0.62, 1.24]) {
-    const vr = R * (va === 0 ? 0.92 : Math.abs(va) < 0.8 ? 0.78 : 0.54);
+  traceDab(0, 0, 0);
+  ctx.clip();
+  for (let g = 0; g < 6; g++) {
+    const gx = (0.18 + Math.random() * 0.65) * len;
+    const gy = (Math.random() - 0.5) * width * 1.1;
+    const gr = width * (0.35 + Math.random() * 0.45);
+    const rad = ctx.createRadialGradient(gx, gy, 1, gx, gy, gr);
+    const lighter = Math.random() < 0.55;
+    rad.addColorStop(0, lighter ? 'rgba(252, 249, 240, 0.18)' : 'rgba(22, 38, 48, 0.14)');
+    rad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.globalAlpha = 1.0;
+    ctx.fillStyle = rad;
     ctx.beginPath();
-    ctx.moveTo(-R * 0.24, 0);
-    ctx.lineTo(Math.cos(va) * vr, Math.sin(va) * vr);
-    ctx.stroke();
+    ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+    ctx.fill();
   }
+  ctx.restore();
+
   ctx.restore();
 }
 
-// Draws an airy, high-definition 4-leaf (or 5-leaf) sympodial shoot on a 512x512
-// card: slender zig-zagging reddish twig + 4 cleanly separated corrugated leaves
-// so sky and light pass naturally between individual blades!
-export function makeLeafSprayTexture(palette, { leaf = 'beech', twig = '#5e3824' } = {}) {
+// Builds a painterly fan of 4-5 overlapping gouache/watercolor brush sweeps
+// (`style: 'spruce'` for sweeping conifer bough strokes like `@madebywild`,
+//  `style: 'broadleaf'` for lush rounded-brush foliage strokes).
+export function makeWatercolorStrokeTexture(palette, { style = 'spruce' } = {}) {
   const S = 512;
   const c = canvas(S, S);
   const ctx = c.getContext('2d');
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
 
-  const drawOne = leaf === 'ginkgo'
-    ? drawCorrugatedGinkgoLeaf
-    : leaf === 'maple'
-      ? drawCorrugatedMapleLeaf
-      : drawCorrugatedBeechLeaf;
+  const cDark = new THREE.Color(palette[0]);
+  const cMid = new THREE.Color(palette[1]);
+  const cLight = new THREE.Color(palette[2]);
 
-  // Sympodial zig-zagging reddish twig nodes (alternating left & right buds!)
-  const stemPts = [
-    [256, 502],
-    [247, 404], // Node 1 (lower-left leaf)
-    [265, 332], // Node 2 (lower-right leaf)
-    [248, 232], // Node 3 (upper-left leaf)
-    [262, 174], // Node 4 (upper-right terminal leaf)
-  ];
+  const hexDark = `#${cDark.getHexString()}`;
+  const hexMid = `#${cMid.getHexString()}`;
+  const hexLight = `#${cLight.getHexString()}`;
+  const hexRim = `#${cDark.clone().multiplyScalar(0.82).getHexString()}`;
 
-  // Draw slender woody twig with warm dorsal bark highlight + tiny stipule buds
-  for (let i = 0; i < stemPts.length - 1; i++) {
-    const [x0, y0] = stemPts[i];
-    const [x1, y1] = stemPts[i + 1];
-    const w = 5.0 - i * 0.85;
-
-    ctx.strokeStyle = twig;
-    ctx.lineWidth = w;
-    ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.lineTo(x1, y1);
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(186, 134, 96, 0.45)';
-    ctx.lineWidth = w * 0.36;
-    ctx.beginPath();
-    ctx.moveTo(x0 - 0.8, y0);
-    ctx.lineTo(x1 - 0.8, y1);
-    ctx.stroke();
+  if (style === 'spruce') {
+    // Sweeping bough brush-fan (base at bottom-centre `256, 482` sweeping up/out
+    // with layered tapered brush tips — exact silhouette of @madebywild's spruce!)
+    const strokes = [
+      [256, 476, -2.02, 355, 62, hexDark, hexRim, 0.92],
+      [256, 476, -1.12, 355, 62, hexDark, hexRim, 0.92],
+      [246, 456, -1.80, 395, 68, hexMid, hexDark, 0.95],
+      [266, 456, -1.34, 395, 68, hexMid, hexDark, 0.95],
+      [256, 444, -1.57, 422, 72, hexLight, hexMid, 0.96],
+    ];
+    for (const [x, y, a, l, w, col, edge, al] of strokes) {
+      drawSingleWatercolorDab(
+        ctx,
+        x + (Math.random() - 0.5) * 10,
+        y + (Math.random() - 0.5) * 8,
+        a + (Math.random() - 0.5) * 0.08,
+        l,
+        w,
+        col,
+        edge,
+        al
+      );
+    }
+  } else {
+    // Broad mop-brush foliage cluster (loose Ghibli / watercolor wash dabs
+    // with airy negative-space sky notches around the outer brushstroke rim!)
+    const dabs = [
+      [226, 430, -2.14, 310, 82, hexDark, hexRim, 0.92],
+      [286, 430, -1.00, 310, 82, hexDark, hexRim, 0.92],
+      [236, 405, -1.86, 350, 88, hexMid, hexDark, 0.95],
+      [276, 405, -1.28, 350, 88, hexMid, hexDark, 0.95],
+      [256, 390, -1.57, 368, 92, hexLight, hexMid, 0.96],
+    ];
+    for (const [x, y, a, l, w, col, edge, al] of dabs) {
+      drawSingleWatercolorDab(
+        ctx,
+        x + (Math.random() - 0.5) * 14,
+        y + (Math.random() - 0.5) * 12,
+        a + (Math.random() - 0.5) * 0.12,
+        l,
+        w,
+        col,
+        edge,
+        al
+      );
+    }
   }
 
-  // Four generously separated leaves fanning into a natural flat spray plate
-  // (~38% blade coverage, ~62% open sky around and between individual leaves!)
-  const leaves = leaf === 'ginkgo'
-    ? [
-        [247, 404, -2.42, 198],
-        [265, 332, -0.72, 202],
-        [248, 232, -2.04, 212],
-        [262, 174, -1.06, 214],
-        [258, 168, -1.58, 196],
-      ]
-    : [
-        [247, 404, -2.36, 214], // lower-left lateral blade
-        [265, 332, -0.78, 218], // lower-right lateral blade
-        [248, 232, -1.96, 228], // upper-left blade
-        [262, 174, -1.16, 232], // upper-right terminal blade
-      ];
-
-  for (const [lx, ly, la, ll] of leaves) {
-    drawOne(
-      ctx,
-      lx,
-      ly,
-      la + (Math.random() - 0.5) * 0.08,
-      ll * (0.96 + Math.random() * 0.08),
-      palette
-    );
-  }
-
-  // Pointed copper-brown beech winter/axillary bud at the shoot tip (authentic Fagus detail!)
-  ctx.save();
-  ctx.translate(262, 174);
-  ctx.rotate(-1.42);
-  ctx.fillStyle = '#7b4828';
-  ctx.beginPath();
-  ctx.moveTo(0, -2.6);
-  ctx.lineTo(18, 0);
-  ctx.lineTo(0, 2.6);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-
-  shadeTopDown(ctx, S, S, 0.10, 0.18);
-  return splitAlpha(c, palette[1]);
+  return splitAlpha(c, hexMid);
 }
 
-export function makeLeafClumpTexture(colors, { leaf = 'oval' } = {}) {
-  const kind = leaf === 'maple' ? 'maple' : leaf === 'fan' ? 'ginkgo' : 'beech';
-  return makeLeafSprayTexture(colors, { leaf: kind });
+export function makeLeafSprayTexture(palette, { leaf = 'beech' } = {}) {
+  return makeWatercolorStrokeTexture(palette, { style: leaf === 'spruce' ? 'spruce' : 'broadleaf' });
+}
+
+export function makeLeafClumpTexture(colors) {
+  return makeWatercolorStrokeTexture(colors, { style: 'broadleaf' });
 }
 
 // ============================================================================
-// 2. Beech / Woodland Bark Texture (`makeBarkTexture`)
+// 3. Painterly Watercolor Bark, Ground, Stone & Woodgrain Wash Textures
 // ============================================================================
 export function makeBarkTexture({
-  base = '#7a7870',
-  crack = 'rgba(26,24,20,1)',
-  ridge = 'rgba(184,180,170,1)',
-  knots = true,
-  lenticels = true,
+  base = '#6f665d',
+  crack = 'rgba(42,36,32,1)',
+  ridge = 'rgba(168,158,144,1)',
 } = {}) {
   const W = 256, H = 512;
   const c = canvas(W, H);
@@ -442,215 +323,122 @@ export function makeBarkTexture({
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, W, H);
 
-  for (let i = 0; i < 45; i++) {
+  // Broad vertical dry-brush watercolor bark washes (not noisy high-freq grit!)
+  for (let i = 0; i < 42; i++) {
+    const x = Math.random() * W;
     const y = Math.random() * H;
-    const h = 14 + Math.random() * 48;
-    ctx.fillStyle = Math.random() < 0.5 ? 'rgba(255,252,244,0.04)' : 'rgba(18,16,12,0.05)';
-    ctx.fillRect(0, y, W, h);
+    drawSingleWatercolorDab(
+      ctx,
+      x,
+      y,
+      -Math.PI / 2 + (Math.random() - 0.5) * 0.08,
+      90 + Math.random() * 180,
+      8 + Math.random() * 18,
+      Math.random() < 0.55 ? crack : ridge,
+      crack,
+      0.16 + Math.random() * 0.14
+    );
   }
 
-  for (let i = 0; i < 22; i++) {
-    const x0 = Math.random() * W;
+  // Subtle sketchy graphite bark fissures
+  for (let i = 0; i < 16; i++) {
+    let x = Math.random() * W;
     ctx.strokeStyle = crack;
-    ctx.globalAlpha = 0.16 + Math.random() * 0.24;
-    ctx.lineWidth = 1.4 + Math.random() * 3.2;
-    ctx.lineCap = 'round';
+    ctx.globalAlpha = 0.22 + Math.random() * 0.18;
+    ctx.lineWidth = 1.2 + Math.random() * 1.8;
     ctx.beginPath();
-    let x = x0;
-    ctx.moveTo(x, -8);
-    for (let y = 0; y <= H + 12; y += 28) {
-      x += (Math.random() - 0.5) * 10;
-      ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-
-    ctx.strokeStyle = ridge;
-    ctx.globalAlpha = 0.08 + Math.random() * 0.12;
-    ctx.lineWidth = 0.9 + Math.random() * 1.6;
-    ctx.beginPath();
-    x = x0 + 2.2;
-    ctx.moveTo(x, -8);
-    for (let y = 0; y <= H + 12; y += 28) {
-      x += (Math.random() - 0.5) * 10;
+    ctx.moveTo(x, 0);
+    for (let y = 0; y <= H; y += 36) {
+      x += (Math.random() - 0.5) * 8;
       ctx.lineTo(x, y);
     }
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
-
-  for (let i = 0; i < 1800; i++) {
-    const x = Math.random() * W, y = Math.random() * H;
-    const len = 16 + Math.random() * 90;
-    ctx.strokeStyle = Math.random() < 0.58 ? crack : ridge;
-    ctx.globalAlpha = 0.05 + Math.random() * 0.10;
-    ctx.lineWidth = 0.7 + Math.random() * 1.2;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + (Math.random() - 0.5) * 4, y + len);
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-
-  if (lenticels) {
-    for (let i = 0; i < 240; i++) {
-      const x = Math.random() * W, y = Math.random() * H;
-      const w = 3 + Math.random() * 12;
-      const h = 0.8 + Math.random() * 1.6;
-      ctx.fillStyle = `rgba(32, 28, 24, ${0.22 + Math.random() * 0.30})`;
-      ctx.beginPath();
-      ctx.ellipse(x, y, w, h, (Math.random() - 0.5) * 0.12, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  for (let i = 0; i < 28; i++) {
-    const cx = Math.random() * W, cy = Math.random() * H * 0.88;
-    const r = 4 + Math.random() * 11;
-    const lichenCol = Math.random() < 0.55 ? 'rgba(182, 194, 168, 0.22)' : 'rgba(146, 164, 122, 0.20)';
-    ctx.fillStyle = lichenCol;
-    for (let k = 0; k < 9; k++) {
-      const a = Math.random() * Math.PI * 2;
-      const d = Math.random() * r;
-      ctx.beginPath();
-      ctx.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.8, r * (0.24 + Math.random() * 0.36), 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  if (knots) {
-    for (let i = 0; i < 5; i++) {
-      const x = 28 + Math.random() * (W - 56);
-      const y = 50 + Math.random() * (H - 140);
-      const rx = 13 + Math.random() * 8;
-      const ry = 7 + Math.random() * 5;
-      const g = ctx.createRadialGradient(x, y, 1, x, y, rx);
-      g.addColorStop(0, 'rgba(20, 16, 12, 0.88)');
-      g.addColorStop(0.55, 'rgba(42, 35, 28, 0.52)');
-      g.addColorStop(1, 'rgba(42, 35, 28, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = 'rgba(26, 22, 18, 0.52)';
-      ctx.lineWidth = 1.6;
-      for (const s of [-1, 1]) {
-        ctx.beginPath();
-        ctx.moveTo(x - rx * 1.35, y + s * 2);
-        ctx.quadraticCurveTo(x, y + s * (ry * 1.45), x + rx * 1.35, y + s * 2);
-        ctx.stroke();
-      }
-    }
-  }
-
-  const dark = ctx.createLinearGradient(0, H, 0, H * 0.72);
-  dark.addColorStop(0, 'rgba(12, 16, 8, 0.62)');
-  dark.addColorStop(1, 'rgba(12, 16, 8, 0)');
-  ctx.fillStyle = dark;
-  ctx.fillRect(0, 0, W, H);
-
-  const moss = ctx.createLinearGradient(0, H, 0, H * 0.80);
-  moss.addColorStop(0, 'rgba(72, 98, 44, 0.45)');
-  moss.addColorStop(1, 'rgba(72, 98, 44, 0)');
-  ctx.fillStyle = moss;
-  ctx.fillRect(0, 0, W, H);
-
   return toTexture(c, { repeat: true });
 }
 
 export function makeBirchTexture() {
-  return makeBarkTexture({
-    base: '#cfc9ba',
-    crack: 'rgba(34,32,28,1)',
-    ridge: 'rgba(238,234,224,1)',
-    knots: true,
-    lenticels: true,
-  });
+  return makeBarkTexture({ base: '#d6d0c4', crack: 'rgba(54,50,46,1)', ridge: 'rgba(244,240,232,1)' });
 }
 
-// ============================================================================
-// 3. Weathered Japanese Cedar Woodgrain Texture (`makeWoodTexture`)
-// ============================================================================
-export function makeWoodTexture({ base = '#785338', grain = '#4a301d', highlight = '#9c7150' } = {}) {
+export function makeWoodTexture({ base = '#8a6548', grain = '#5c3e28', highlight = '#ad8666' } = {}) {
   const W = 256, H = 256;
   const c = canvas(W, H);
   const ctx = c.getContext('2d');
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, W, H);
 
-  for (let i = 0; i < 420; i++) {
+  for (let i = 0; i < 65; i++) {
     const y = Math.random() * H;
-    ctx.strokeStyle = Math.random() < 0.62 ? grain : highlight;
-    ctx.globalAlpha = 0.08 + Math.random() * 0.16;
-    ctx.lineWidth = 0.7 + Math.random() * 1.8;
+    ctx.strokeStyle = Math.random() < 0.58 ? grain : highlight;
+    ctx.globalAlpha = 0.12 + Math.random() * 0.16;
+    ctx.lineWidth = 2.0 + Math.random() * 5.0;
     ctx.beginPath();
     ctx.moveTo(0, y);
-    ctx.bezierCurveTo(W * 0.33, y + (Math.random() - 0.5) * 6, W * 0.66, y + (Math.random() - 0.5) * 6, W, y);
+    ctx.bezierCurveTo(W * 0.33, y + (Math.random() - 0.5) * 8, W * 0.66, y + (Math.random() - 0.5) * 8, W, y);
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
   return toTexture(c, { repeat: true });
 }
 
-// ============================================================================
-// 4. Stratified Mineral River-Stone & Ground Textures
-// ============================================================================
-export function makeRockTexture() {
-  const S = 512;
-  const c = canvas(S, S);
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#aba495';
-  ctx.fillRect(0, 0, S, S);
-
-  const strata = ['#b8b1a1', '#9c9587', '#c2bbb0', '#8f897c', '#b2aba0'];
-  for (let i = 0; i < 48; i++) {
-    const y = Math.random() * S;
-    const h = 8 + Math.random() * 28;
-    ctx.fillStyle = strata[(Math.random() * strata.length) | 0];
-    ctx.globalAlpha = 0.16 + Math.random() * 0.18;
-    ctx.fillRect(0, y, S, h);
-  }
-
-  const grains = ['#dcd6c8', '#787368', '#c8c1b2', '#5e5a51', '#eae5d9'];
-  for (let i = 0; i < 14000; i++) {
-    ctx.fillStyle = grains[(Math.random() * grains.length) | 0];
-    ctx.globalAlpha = 0.10 + Math.random() * 0.24;
-    const s = 0.8 + Math.random() * 2.2;
-    ctx.fillRect(Math.random() * S, Math.random() * S, s, s * (0.7 + Math.random() * 0.6));
-  }
-
-  for (let i = 0; i < 24; i++) {
-    const isQuartz = Math.random() < 0.35;
-    ctx.strokeStyle = isQuartz ? 'rgba(236, 232, 220, 0.28)' : 'rgba(54, 50, 44, 0.26)';
-    ctx.lineWidth = isQuartz ? 0.9 + Math.random() * 1.1 : 1.0 + Math.random() * 1.6;
-    ctx.beginPath();
-    let x = Math.random() * S, y = Math.random() * S;
-    ctx.moveTo(x, y);
-    for (let k = 0; k < 6; k++) {
-      x += 16 + Math.random() * 34;
-      y += (Math.random() - 0.5) * 18;
-      ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-  return toTexture(c, { repeat: true });
-}
-
+// Soft wet-on-wet watercolor meadow wash texture (zero noisy pixel salt-and-pepper!)
 export function makeGroundTexture() {
   const S = 512;
   const c = canvas(S, S);
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#55642c';
+  ctx.fillStyle = '#6c8549';
   ctx.fillRect(0, 0, S, S);
-  const tones = ['#465623', '#617231', '#73843a', '#4e4a28', '#687935', '#82713a'];
-  for (let i = 0; i < 9500; i++) {
-    ctx.fillStyle = tones[(Math.random() * tones.length) | 0];
-    ctx.globalAlpha = 0.14 + Math.random() * 0.28;
-    const r = 0.9 + Math.random() * 3.2;
-    ctx.beginPath();
-    ctx.ellipse(Math.random() * S, Math.random() * S, r, r * 0.65, Math.random() * Math.PI, 0, Math.PI * 2);
-    ctx.fill();
+
+  const washes = ['#5c7640', '#799252', '#869c5b', '#637c48', '#7d8c50'];
+  for (let i = 0; i < 140; i++) {
+    const x = Math.random() * S;
+    const y = Math.random() * S;
+    const r = 24 + Math.random() * 68;
+    const col = washes[(Math.random() * washes.length) | 0];
+    const xs = x < r ? [0, S] : x > S - r ? [0, -S] : [0];
+    const ys = y < r ? [0, S] : y > S - r ? [0, -S] : [0];
+    for (const ox of xs) {
+      for (const oy of ys) {
+        const g = ctx.createRadialGradient(x + ox, y + oy, r * 0.1, x + ox, y + oy, r);
+        g.addColorStop(0, col);
+        g.addColorStop(0.75, col);
+        g.addColorStop(1, 'rgba(108,133,73,0)');
+        ctx.globalAlpha = 0.22;
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  ctx.globalAlpha = 1;
+  return toTexture(c, { repeat: true });
+}
+
+export function makeRockTexture() {
+  const S = 512;
+  const c = canvas(S, S);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#b9b4a8';
+  ctx.fillRect(0, 0, S, S);
+
+  // Soft watercolor wash puddles on river stone (warm grey, slate blue, raw umber)
+  const washes = ['#c8c3b6', '#9ea6b2', '#aba598', '#cfcabe', '#8e96a2'];
+  for (let i = 0; i < 95; i++) {
+    const col = washes[(Math.random() * washes.length) | 0];
+    drawSingleWatercolorDab(
+      ctx,
+      Math.random() * S,
+      Math.random() * S,
+      Math.random() * Math.PI * 2,
+      55 + Math.random() * 120,
+      22 + Math.random() * 44,
+      col,
+      '#7d828a',
+      0.24
+    );
   }
   ctx.globalAlpha = 1;
   return toTexture(c, { repeat: true });
@@ -660,58 +448,36 @@ export function makeBedTexture() {
   const S = 512;
   const c = canvas(S, S);
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#8b8a7e';
+  ctx.fillStyle = '#a8a69a';
   ctx.fillRect(0, 0, S, S);
 
-  const washes = ['#a6a395', '#96978b', '#b5b1a3', '#84877b', '#a29f92'];
-  for (let i = 0; i < 70; i++) {
-    ctx.fillStyle = washes[(Math.random() * washes.length) | 0];
-    ctx.globalAlpha = 0.26 + Math.random() * 0.22;
-    ctx.beginPath();
-    ctx.arc(Math.random() * S, Math.random() * S, 18 + Math.random() * 44, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  const tones = [
-    '#dfd9cb', '#d2ccbd', '#c6c0b2', '#bab6a8',
-    '#e8e3d6', '#cfc9bb', '#adaca0', '#dad5c7', '#bfbaac',
-  ];
-  for (let i = 0; i < 2600; i++) {
+  const tones = ['#dfd9cb', '#d0cbbd', '#c2beb2', '#eae5d8', '#b5b4a8', '#c8d0cc'];
+  for (let i = 0; i < 1100; i++) {
     const x = Math.random() * S;
     const y = Math.random() * S;
-    const r = 2.8 + Math.pow(Math.random(), 1.7) * 13.5;
-    const ry = r * (0.62 + Math.random() * 0.34);
+    const r = 4.5 + Math.pow(Math.random(), 1.5) * 16.0;
+    const ry = r * (0.65 + Math.random() * 0.30);
     const rot = Math.random() * Math.PI;
     const col = tones[(Math.random() * tones.length) | 0];
 
-    const xs = x < 20 ? [0, S] : x > S - 20 ? [0, -S] : [0];
-    const ys = y < 20 ? [0, S] : y > S - 20 ? [0, -S] : [0];
+    const xs = x < 24 ? [0, S] : x > S - 24 ? [0, -S] : [0];
+    const ys = y < 24 ? [0, S] : y > S - 24 ? [0, -S] : [0];
     for (const ox of xs) {
       for (const oy of ys) {
-        const px = x + ox, py = y + oy;
         ctx.save();
-        ctx.translate(px, py);
+        ctx.translate(x + ox, y + oy);
         ctx.rotate(rot);
-
-        ctx.globalAlpha = 0.36;
-        ctx.fillStyle = '#4e5248';
+        ctx.globalAlpha = 0.25;
+        ctx.fillStyle = '#68726e';
         ctx.beginPath();
-        ctx.ellipse(1.1, 1.6, r * 1.08, ry * 1.08, 0, 0, Math.PI * 2);
+        ctx.ellipse(1.2, 1.6, r * 1.06, ry * 1.06, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.globalAlpha = 0.92;
+        ctx.globalAlpha = 0.85;
         ctx.fillStyle = col;
         ctx.beginPath();
         ctx.ellipse(0, 0, r, ry, 0, 0, Math.PI * 2);
         ctx.fill();
-
-        if (r > 4.0) {
-          ctx.globalAlpha = 0.42;
-          ctx.fillStyle = '#f6f3ea';
-          ctx.beginPath();
-          ctx.ellipse(-r * 0.22, -ry * 0.24, r * 0.45, ry * 0.34, 0, 0, Math.PI * 2);
-          ctx.fill();
-        }
         ctx.restore();
       }
     }
@@ -721,123 +487,99 @@ export function makeBedTexture() {
 }
 
 // ============================================================================
-// 5. High-Resolution Botanical Undergrowth & Wildflower Textures
+// 4. Painterly Watercolor Wildflower & Undergrowth Brush Dabs
 // ============================================================================
-function drawLeaf(ctx, x, y, ang, len, colors, widthK = 0.42) {
-  const w = len * widthK * (0.85 + Math.random() * 0.3);
-  const dx = Math.cos(ang), dy = Math.sin(ang);
-  const tx = x + dx * len, ty = y + dy * len;
-  const mx = x + dx * len * 0.45, my = y + dy * len * 0.45;
-  const r = Math.random();
-  ctx.fillStyle = r < 0.34 ? colors[0] : r < 0.72 ? colors[1] : colors[2];
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.quadraticCurveTo(mx - dy * w, my + dx * w, tx, ty);
-  ctx.quadraticCurveTo(mx + dy * w, my - dx * w, x, y);
-  ctx.closePath();
-  ctx.fill();
-}
-
-export function makeFlowerBushTexture(petal = '#c9468c', centre = '#f6df84') {
+export function makeFlowerBushTexture(petal = '#d4689a', centre = '#f8e69c') {
   const S = 256;
   const c = canvas(S, S);
   const ctx = c.getContext('2d');
 
-  const leafCols = ['#2f4f22', '#476d30', '#638c42'];
-  for (let i = 0; i < 165; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const r = Math.sqrt(Math.random()) * 102;
-    const x = S / 2 + Math.cos(a) * r;
-    const y = S / 2 + Math.sin(a) * r * 0.9;
-    drawLeaf(ctx, x, y, a + (Math.random() - 0.5) * 1.2, 14 + Math.random() * 14, leafCols, 0.46);
+  const greens = ['#486b42', '#5f8550', '#7ca165'];
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+    drawSingleWatercolorDab(
+      ctx,
+      128 + Math.cos(a) * 14,
+      134 + Math.sin(a) * 14,
+      a,
+      78 + Math.random() * 34,
+      24 + Math.random() * 12,
+      greens[i % 3],
+      '#395734',
+      0.88
+    );
   }
 
-  const petalCol = new THREE.Color(petal);
-  for (let i = 0; i < 28; i++) {
+  const pCol = new THREE.Color(petal);
+  for (let i = 0; i < 18; i++) {
     const a = Math.random() * Math.PI * 2;
-    const r = Math.sqrt(Math.random()) * 88;
-    const x = S / 2 + Math.cos(a) * r;
-    const y = S / 2 + Math.sin(a) * r * 0.88;
-    const pr = 4.2 + Math.random() * 3.8;
-    const tone = petalCol.clone().offsetHSL((Math.random() - 0.5) * 0.03, -0.04, (Math.random() - 0.5) * 0.10 + 0.03);
+    const r = Math.sqrt(Math.random()) * 82;
+    const x = 128 + Math.cos(a) * r;
+    const y = 128 + Math.sin(a) * r * 0.88;
+    const pr = 6.5 + Math.random() * 5.0;
+    const tone = pCol.clone().offsetHSL((Math.random() - 0.5) * 0.03, -0.05, (Math.random() - 0.5) * 0.10);
+    ctx.globalAlpha = 0.88;
     ctx.fillStyle = `#${tone.getHexString()}`;
-    for (let p = 0; p < 5; p++) {
-      const pa = (p / 5) * Math.PI * 2 + Math.random() * 0.25;
-      ctx.beginPath();
-      ctx.ellipse(x + Math.cos(pa) * pr, y + Math.sin(pa) * pr, pr * 0.78, pr * 0.52, pa, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    ctx.beginPath();
+    ctx.arc(x, y, pr, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = centre;
     ctx.beginPath();
-    ctx.arc(x, y, pr * 0.38, 0, Math.PI * 2);
+    ctx.arc(x, y, pr * 0.36, 0, Math.PI * 2);
     ctx.fill();
   }
-  shadeTopDown(ctx, S, S, 0.12, 0.34);
-  return splitAlpha(c, '#476d30');
+  ctx.globalAlpha = 1;
+  return splitAlpha(c, '#5f8550');
 }
 
 export function makeSedgeTexture() {
   const S = 256;
   const c = canvas(S, S);
   const ctx = c.getContext('2d');
-  const baseX = S / 2, baseY = S - 4;
-  for (let i = 0; i < 56; i++) {
-    const lean = (Math.random() - 0.5) * 1.65;
-    const len = 145 + Math.random() * 98;
-    const hue = 96 + (Math.random() - 0.5) * 20;
-    const light = 22 + Math.random() * 12;
-    const STEPS = 9;
-    let px = baseX + (Math.random() - 0.5) * 24, py = baseY;
-    for (let sgm = 0; sgm < STEPS; sgm++) {
-      const k = sgm / STEPS;
-      const nx = baseX + Math.sin(lean * (k + 1 / STEPS)) * len * (k + 1 / STEPS);
-      const ny = baseY - Math.cos(lean * (k + 1 / STEPS) * 0.58) * len * (k + 1 / STEPS);
-      ctx.strokeStyle = `hsl(${hue}, ${38 + Math.random() * 10}%, ${light + k * 20}%)`;
-      ctx.lineWidth = (1 - k) * 4.2 + 0.9;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(px, py);
-      ctx.lineTo(nx, ny);
-      ctx.stroke();
-      px = nx; py = ny;
-    }
+  const cols = ['#466b45', '#5d8456', '#7ba16c'];
+  for (let i = 0; i < 22; i++) {
+    const lean = -Math.PI / 2 + (Math.random() - 0.5) * 1.45;
+    drawSingleWatercolorDab(
+      ctx,
+      128 + (Math.random() - 0.5) * 28,
+      248,
+      lean,
+      140 + Math.random() * 92,
+      7 + Math.random() * 6,
+      cols[i % 3],
+      '#355436',
+      0.88
+    );
   }
-  return splitAlpha(c, '#3e5e2a');
+  return splitAlpha(c, '#5d8456');
 }
 
-export function makeFlowerSpikeTexture(base = '#6f4aa2', tip = '#d29ce3') {
+export function makeFlowerSpikeTexture(base = '#755aa8', tip = '#d2aee6') {
   const W = 128, H = 256;
   const c = canvas(W, H);
   const ctx = c.getContext('2d');
   const cb = new THREE.Color(base);
   const ct = new THREE.Color(tip);
 
-  ctx.strokeStyle = '#385324';
-  ctx.lineWidth = 4.6;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(W / 2, H - 2);
-  ctx.quadraticCurveTo(W / 2 + 5, H * 0.68, W / 2, H * 0.24);
-  ctx.stroke();
-
-  const leafCols = ['#2f4b1e', '#44682b', '#5c833a'];
-  for (let b = 0; b < 7; b++) {
-    const ang = -Math.PI / 2 + (b / 6 - 0.5) * 2.3;
-    drawLeaf(ctx, W / 2, H * 0.84, ang, 24 + Math.random() * 10, leafCols, 0.28);
+  drawSingleWatercolorDab(ctx, 64, 250, -Math.PI / 2, 185, 6, '#4c6e3d', '#36522b', 0.9);
+  for (const s of [-1, 1]) {
+    drawSingleWatercolorDab(ctx, 64, 224, -Math.PI / 2 + s * 0.72, 48, 11, '#587c46', '#3d5930', 0.88);
   }
 
-  for (let i = 0; i < 115; i++) {
-    const t = Math.pow(Math.random(), 0.92);
-    const y = H * 0.08 + t * H * 0.52;
-    const spread = 5 + t * 15;
+  for (let i = 0; i < 42; i++) {
+    const t = Math.pow(Math.random(), 0.9);
+    const y = H * 0.08 + t * H * 0.54;
+    const spread = 6 + t * 15;
     const x = W / 2 + (Math.random() - 0.5) * spread * 2;
-    const col = ct.clone().lerp(cb, t * (0.72 + Math.random() * 0.28));
-    const r = 2.6 + (1 - t * 0.35) * 2.8;
+    const col = ct.clone().lerp(cb, t * 0.85);
+    const r = 4.5 + (1 - t * 0.3) * 4.5;
+    ctx.globalAlpha = 0.82;
     ctx.fillStyle = `#${col.getHexString()}`;
     ctx.beginPath();
-    ctx.ellipse(x, y, r * 1.15, r * 0.82, (x - W / 2) * 0.03, 0, Math.PI * 2);
+    ctx.ellipse(x, y, r * 1.2, r * 0.9, (Math.random() - 0.5) * 0.5, 0, Math.PI * 2);
     ctx.fill();
   }
+  ctx.globalAlpha = 1;
   return splitAlpha(c, base);
 }
 
@@ -846,81 +588,66 @@ export function makeMeadowFlowerTexture() {
   const c = canvas(S, S);
   const ctx = c.getContext('2d');
 
-  const blossoms = [];
-  const count = 8;
-  for (let i = 0; i < count; i++) {
-    const bx = S * (0.18 + 0.64 * ((i + 0.5) / count)) + (Math.random() - 0.5) * 22;
-    const by = S * (0.18 + Math.random() * 0.42);
-    blossoms.push({ x: bx, y: by, r: 10 + Math.random() * 6 });
-
-    ctx.strokeStyle = i % 2 === 0 ? '#3b5924' : '#4a6b2d';
-    ctx.lineWidth = 3.2;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(S * 0.5 + (bx - S * 0.5) * 0.35, S - 4);
-    ctx.quadraticCurveTo(bx + (Math.random() - 0.5) * 14, (by + S) * 0.55, bx, by);
-    ctx.stroke();
+  for (let i = 0; i < 8; i++) {
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.2;
+    drawSingleWatercolorDab(ctx, 128 + (Math.random() - 0.5) * 54, 248, a, 120 + Math.random() * 70, 5.5, '#547840', '#3d592d', 0.88);
   }
 
-  const leafCols = ['#334f1f', '#4b6d2d', '#62863b'];
-  for (let i = 0; i < 16; i++) {
-    const ang = -Math.PI / 2 + (Math.random() - 0.5) * 1.5;
-    drawLeaf(ctx, S * (0.28 + Math.random() * 0.44), S - 6, ang, 46 + Math.random() * 36, leafCols, 0.18);
-  }
-
-  const palettes = ['#fcf8ea', '#f5df6b', '#f8f4df', '#efc34e'];
-  for (const b of blossoms) {
-    const pCol = palettes[(Math.random() * palettes.length) | 0];
-    const petals = pCol === '#fcf8ea' || pCol === '#f8f4df' ? 9 : 6;
-    ctx.fillStyle = pCol;
-    for (let p = 0; p < petals; p++) {
-      const a = (p / petals) * Math.PI * 2 + Math.random() * 0.2;
+  const cols = ['#faf5e4', '#f4dc78', '#f8f2dc', '#eab95c'];
+  for (let i = 0; i < 7; i++) {
+    const bx = 46 + Math.random() * 164;
+    const by = 48 + Math.random() * 116;
+    const br = 12 + Math.random() * 7;
+    ctx.globalAlpha = 0.92;
+    ctx.fillStyle = cols[i % cols.length];
+    for (let p = 0; p < 5; p++) {
+      const a = (p / 5) * Math.PI * 2 + Math.random() * 0.25;
       ctx.beginPath();
-      ctx.ellipse(
-        b.x + Math.cos(a) * b.r * 0.68,
-        b.y + Math.sin(a) * b.r * 0.68,
-        b.r * 0.56,
-        b.r * 0.28,
-        a,
-        0,
-        Math.PI * 2
-      );
+      ctx.arc(bx + Math.cos(a) * br * 0.55, by + Math.sin(a) * br * 0.55, br * 0.52, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.fillStyle = '#d89624';
+    ctx.fillStyle = '#d99834';
     ctx.beginPath();
-    ctx.arc(b.x, b.y, b.r * 0.34, 0, Math.PI * 2);
+    ctx.arc(bx, by, br * 0.34, 0, Math.PI * 2);
     ctx.fill();
   }
-  return splitAlpha(c, '#587534');
+  ctx.globalAlpha = 1;
+  return splitAlpha(c, '#6c8a4c');
 }
 
-export function makeLeafFillTexture(colors = ['#4e6a29', '#6e8c38', '#93af4d']) {
+export function makeLeafFillTexture(colors = ['#587a46', '#739658', '#96b572']) {
   const S = 256;
   const c = canvas(S, S);
   const ctx = c.getContext('2d');
-  ctx.fillStyle = colors[0];
+  ctx.fillStyle = colors[1];
   ctx.fillRect(0, 0, S, S);
-  for (let i = 0; i < 720; i++) {
-    drawLeaf(ctx, Math.random() * S, Math.random() * S, Math.random() * Math.PI * 2, 10 + Math.random() * 14, colors, 0.56);
+  for (let i = 0; i < 55; i++) {
+    drawSingleWatercolorDab(
+      ctx,
+      Math.random() * S,
+      Math.random() * S,
+      Math.random() * Math.PI * 2,
+      48 + Math.random() * 64,
+      18 + Math.random() * 22,
+      colors[i % 3],
+      colors[0],
+      0.45
+    );
   }
-  shadeTopDown(ctx, S, S, 0.14, 0.36);
+  ctx.globalAlpha = 1;
   return toTexture(c);
 }
 
-export function makeLeafClusterTexture(opts = {}) { return makeLeafSprayTexture(['#2b521d', '#49782f', '#7aa944'], opts).map; }
-export function makePagodaBranchTexture(colors) { return makeLeafSprayTexture(colors, { leaf: 'beech' }).map; }
-export function makeGinkgoBranchTexture(colors) { return makeLeafSprayTexture(colors, { leaf: 'ginkgo' }).map; }
+export function makeLeafClusterTexture(opts = {}) { return makeWatercolorStrokeTexture(['#486e4a', '#689162', '#90b580'], opts).map; }
+export function makePagodaBranchTexture(colors) { return makeWatercolorStrokeTexture(colors, { style: 'broadleaf' }).map; }
+export function makeGinkgoBranchTexture(colors) { return makeWatercolorStrokeTexture(colors, { style: 'broadleaf' }).map; }
 export function makeLeafBlobTexture(colors) { return makeLeafFillTexture(colors); }
-export function makeNeedleBranchTexture(colors) { return makeLeafSprayTexture(colors, { leaf: 'beech' }).map; }
-export function makeSpruceTopTexture(colors) { return makeLeafSprayTexture(colors, { leaf: 'beech' }).map; }
+export function makeNeedleBranchTexture(colors) { return makeWatercolorStrokeTexture(colors, { style: 'spruce' }).map; }
+export function makeSpruceTopTexture(colors) { return makeWatercolorStrokeTexture(colors, { style: 'spruce' }).map; }
 export function makeFoamStreakTexture() {
   const W = 256, H = 128;
   const c = canvas(W, H);
   const ctx = c.getContext('2d');
-  ctx.fillStyle = 'rgba(255,255,252,0.5)';
-  ctx.beginPath();
-  ctx.arc(70, 64, 32, 0, Math.PI * 2);
-  ctx.fill();
+  drawSingleWatercolorDab(ctx, 24, 64, 0, 190, 36, '#ffffff', '#dce6e8', 0.7);
   return toTexture(c);
 }

@@ -3,45 +3,45 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLSL_FOREST_BAKE_PARS } from './forestBake.js';
 
 // ============================================================================
-// Woodland Dust Motes & Articulated 155-Feather Birds (`src/particles.js`)
-// Rebuilt around Yuri Artiukh's Codevember 2026 Day 24 ("Nest"):
-//   1. ~155 individual 3D feathers per bird (8 slotted outer primaries, 14
-//      secondaries, and 50 stacked dark coverts per wing + 11 fanned tail
-//      rectrices on a sculpted avian body & head).
-//   2. GPU 3-bone articulated wing wave (hand trails wrist & arm; deep slow
-//      downstroke, shallow tucked upstroke with primary-feather shaft twist to
-//      open aerodynamic slots) alternating with long banking glides!
-//   3. Golden backlit feather translucency: flight & tail vanes glow warm
-//      golden-amber against the sun with dark feather barring, while stacked
-//      coverts stay dark so the bird keeps its crisp woodland silhouette.
-//   4. Sunlit dust motes brighten inside volumetric sun-shafts & dim in shade.
+// Watercolor Gouache Snow / Pollen Specks & Feathered Woodland Birds
+// (`src/particles.js`)
+//   1. Dual-Mode Gouache Particle Field (`N = 1,250`):
+//      - Warm sunlit gouache pollen motes drifting in canopy shafts by default;
+//      - Transitions smoothly (`uWinterMix -> 1.0`) into crisp opaque white
+//        falling gouache snow specks of varied brush sizes (`2.5px..11px`),
+//        directly matching `@madebywild`'s winter canvas!
+//   2. 155-Feather Articulated Woodland Birds: shift from tawny woodland owl
+//      washes to snowy-owl slate/white watercolor tones in Winter mode.
 // ============================================================================
 
 export function createParticles(scene, camera, forestBake = null) {
-  // ---- 1. Sunlit Woodland Dust Motes (twinkling in canopy sun-shafts!) ----
-  const N = 320;
+  const N = 1250;
   const pos = new Float32Array(N * 3);
   const seedPhase = new Float32Array(N);
+  const speckScale = new Float32Array(N);
   const vel = new Float32Array(N * 3);
-  const box = { x: 42, y: 16, z: 42, cx: camera.position.x, cy: 5.5, cz: camera.position.z };
+  const box = { x: 54, y: 22, z: 54, cx: camera.position.x, cy: 3.5, cz: camera.position.z };
 
   for (let i = 0; i < N; i++) {
     pos[i * 3] = box.cx + (Math.random() - 0.5) * box.x;
     pos[i * 3 + 1] = box.cy + Math.random() * box.y;
     pos[i * 3 + 2] = box.cz + (Math.random() - 0.5) * box.z;
-    vel[i * 3] = (Math.random() - 0.5) * 0.24;
-    vel[i * 3 + 1] = (Math.random() - 0.5) * 0.12 + 0.03;
-    vel[i * 3 + 2] = (Math.random() - 0.5) * 0.24;
+    vel[i * 3] = (Math.random() - 0.5) * 0.30;
+    vel[i * 3 + 1] = (Math.random() - 0.5) * 0.12 + 0.04;
+    vel[i * 3 + 2] = (Math.random() - 0.5) * 0.30;
     seedPhase[i] = Math.random() * Math.PI * 2;
+    // Varied gouache speck sizes (small background specks + occasional bold foreground flakes!)
+    speckScale[i] = 0.48 + Math.pow(Math.random(), 2.2) * 1.45;
   }
 
   const dustGeo = new THREE.BufferGeometry();
   dustGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   dustGeo.setAttribute('aMotePhase', new THREE.BufferAttribute(seedPhase, 1));
+  dustGeo.setAttribute('aSpeckScale', new THREE.BufferAttribute(speckScale, 1));
 
   const dustUniforms = {
     uMoteTime: { value: 0 },
-    uDotMap: { value: dotTexture() },
+    uDotMap: { value: gouacheSpeckTexture() },
     ...(forestBake ? forestBake.uniforms : {}),
   };
 
@@ -49,12 +49,14 @@ export function createParticles(scene, camera, forestBake = null) {
     uniforms: dustUniforms,
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: THREE.NormalBlending,
     vertexShader: /* glsl */ `
       attribute float aMotePhase;
+      attribute float aSpeckScale;
       uniform float uMoteTime;
       varying float vTwinkle;
       varying float vSunLit;
+      varying float vWinter;
       ${forestBake ? GLSL_FOREST_BAKE_PARS : ''}
 
       void main() {
@@ -62,17 +64,23 @@ export function createParticles(scene, camera, forestBake = null) {
         vec4 mvPosition = viewMatrix * wp;
         float dist = max(1.0, -mvPosition.z);
 
-        // Motes twinkle as tinyfacets tumble in air; brighter inside sun shafts!
-        vTwinkle = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(uMoteTime * 2.4 + aMotePhase * 3.0), 2.0);
+        ${forestBake ? 'float wMix = uWinterMix;' : 'float wMix = 0.0;'}
+        vWinter = wMix;
+
+        float shimmer = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(uMoteTime * 2.1 + aMotePhase * 3.0), 1.6);
+        vTwinkle = mix(shimmer, 0.88 + 0.12 * sin(uMoteTime * 1.6 + aMotePhase), wMix);
+
         ${forestBake ? /* glsl */ `
           vec3 domM = sampleForestDeepSun(wp.xyz);
-          vSunLit = mix(0.08, 1.0, domM.x);
-        ` : 'vSunLit = 0.75;'}
+          vSunLit = mix(0.14, 1.0, domM.x);
+        ` : 'vSunLit = 0.80;'}
 
-        float nearFade = smoothstep(1.5, 5.5, dist) * (1.0 - smoothstep(26.0, 42.0, dist));
+        float maxRange = mix(42.0, 56.0, wMix);
+        float nearFade = smoothstep(1.2, 4.2, dist) * (1.0 - smoothstep(maxRange * 0.68, maxRange, dist));
         vTwinkle *= nearFade;
 
-        gl_PointSize = clamp(92.0 / dist, 1.5, 9.0);
+        float basePx = mix(78.0, 128.0, wMix) * aSpeckScale;
+        gl_PointSize = clamp(basePx / dist, 1.8, mix(7.5, 12.5, wMix));
         gl_Position = projectionMatrix * mvPosition;
       }
     `,
@@ -80,20 +88,28 @@ export function createParticles(scene, camera, forestBake = null) {
       uniform sampler2D uDotMap;
       varying float vTwinkle;
       varying float vSunLit;
+      varying float vWinter;
       void main() {
         vec4 tex = texture2D(uDotMap, gl_PointCoord);
-        float a = tex.a * vTwinkle * vSunLit * 0.42;
-        if (a < 0.004) discard;
-        gl_FragColor = vec4(vec3(1.0, 0.92, 0.72) * a, a);
+        float summerAlpha = tex.a * vTwinkle * vSunLit * 0.46;
+        // Crisp opaque white gouache snow specks in Winter (matching @madebywild)!
+        float winterAlpha = smoothstep(0.18, 0.62, tex.a) * vTwinkle * 0.94;
+        float a = mix(summerAlpha, winterAlpha, vWinter);
+        if (a < 0.008) discard;
+
+        vec3 pollenCol = vec3(1.0, 0.95, 0.80);
+        vec3 snowCol = vec3(0.985, 0.985, 0.972);
+        gl_FragColor = vec4(mix(pollenCol, snowCol, vWinter), a);
       }
     `,
   });
 
   const dust = new THREE.Points(dustGeo, dustMat);
   dust.frustumCulled = false;
+  dust.renderOrder = 6;
   scene.add(dust);
 
-  // ---- 2. Articulated Feathered Woodland Birds (Owl / Hawk habit) ----
+  // ---- 2. Articulated 155-Feather Woodland / Snowy Owls ----
   const sharedBirdGeo = buildFeatheredBirdGeo();
   const birds = [];
   const BIRD_COUNT = 5;
@@ -109,7 +125,6 @@ export function createParticles(scene, camera, forestBake = null) {
     mesh.castShadow = true;
     mesh.scale.setScalar(0.92 + (i % 3) * 0.14);
 
-    // First bird glides prominently through the sunlit valley corridor ahead of the eye!
     const isHero = i === 0;
     Object.assign(mesh.userData, {
       uniforms: birdUniforms,
@@ -135,6 +150,7 @@ export function createParticles(scene, camera, forestBake = null) {
       const camZ = camera.position.z;
       box.cx = camX;
       box.cz = camZ;
+      box.cy = Math.max(1.5, camera.position.y - 9.0);
 
       if (Math.hypot(birds[0].userData.cx - camX, birds[0].userData.cz - camZ + 20) > BIRD_REHOME_DIST) {
         birds.forEach((b, idx) => {
@@ -143,13 +159,21 @@ export function createParticles(scene, camera, forestBake = null) {
         });
       }
 
+      const wMix = forestBake ? forestBake.uniforms.uWinterMix.value : 0.0;
       const arr = dustGeo.attributes.position.array;
       for (let i = 0; i < N; i++) {
-        arr[i * 3] += vel[i * 3] * dt + Math.sin(t * 0.45 + i) * 0.008;
-        arr[i * 3 + 1] += vel[i * 3 + 1] * dt;
-        arr[i * 3 + 2] += vel[i * 3 + 2] * dt + Math.cos(t * 0.38 + i) * 0.008;
+        const swirl = 0.008 + wMix * 0.022;
+        const fallVy = THREE.MathUtils.lerp(vel[i * 3 + 1], -1.85 - speckScale[i] * 0.85, wMix);
+        arr[i * 3] += (vel[i * 3] + wMix * 0.42) * dt + Math.sin(t * 0.85 + i) * swirl;
+        arr[i * 3 + 1] += fallVy * dt;
+        arr[i * 3 + 2] += vel[i * 3 + 2] * dt + Math.cos(t * 0.72 + i) * swirl;
+
         if (arr[i * 3 + 1] > box.cy + box.y) {
           arr[i * 3 + 1] = box.cy;
+          arr[i * 3] = box.cx + (Math.random() - 0.5) * box.x;
+          arr[i * 3 + 2] = box.cz + (Math.random() - 0.5) * box.z;
+        } else if (arr[i * 3 + 1] < box.cy - 1.5) {
+          arr[i * 3 + 1] = box.cy + box.y;
           arr[i * 3] = box.cx + (Math.random() - 0.5) * box.x;
           arr[i * 3 + 2] = box.cz + (Math.random() - 0.5) * box.z;
         }
@@ -158,31 +182,23 @@ export function createParticles(scene, camera, forestBake = null) {
       }
       dustGeo.attributes.position.needsUpdate = true;
 
-      // Update bird flight weave + natural flap-glide cycle ("two stretches with long glides between")
       for (let i = 0; i < birds.length; i++) {
         const b = birds[i];
         const u = b.userData;
         u.phase += u.speed * dt;
 
-        // Smooth figure-8 / woven woodland valley path
         const px = u.cx + Math.cos(u.phase) * u.radiusX;
         const pz = u.cz + Math.sin(u.phase) * u.radiusZ + Math.sin(u.phase * 2.0) * 4.5;
         const vx = -Math.sin(u.phase) * u.radiusX * u.speed;
         const vz = (Math.cos(u.phase) * u.radiusZ + 2.0 * Math.cos(u.phase * 2.0) * 4.5) * u.speed;
 
-        // Flap-glide envelope: 3.5 slow deep wingbeats (~3.2s), then ~4.0s outstretched glide!
         const cycle = (t + u.beatOffset) % 7.4;
-        const flapEnv = cycle < 3.4
-          ? Math.sin((cycle / 3.4) * Math.PI)
-          : 0.04; // subtle micro-trim during glide
+        const flapEnv = cycle < 3.4 ? Math.sin((cycle / 3.4) * Math.PI) : 0.04;
         const beatPhase = (t + u.beatOffset) * 5.2;
-
-        // Slight altitude lift during active wingbeats, gentle sink during glide
         const py = u.height + Math.sin(u.phase * 2.0) * 1.1 + flapEnv * 0.22 * Math.sin(beatPhase);
 
         b.position.set(px, py, pz);
         const heading = Math.atan2(vx, vz);
-        // Natural aerodynamic bank into turns
         const curvature = Math.sin(u.phase) * 0.24;
         b.rotation.set(0.03 - flapEnv * 0.04, heading, curvature);
 
@@ -193,21 +209,21 @@ export function createParticles(scene, camera, forestBake = null) {
   };
 }
 
-function dotTexture() {
+// Organic slightly irregular hand-dabbed gouache dot sprite
+function gouacheSpeckTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const x = c.getContext('2d');
-  const grad = x.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grad.addColorStop(0, 'rgba(255,248,214,1)');
-  grad.addColorStop(0.35, 'rgba(255,240,190,0.55)');
-  grad.addColorStop(1, 'rgba(255,240,190,0)');
+  const grad = x.createRadialGradient(32, 32, 0, 32, 32, 30);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.55, 'rgba(255,255,255,0.92)');
+  grad.addColorStop(0.82, 'rgba(255,255,255,0.35)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
   x.fillStyle = grad;
   x.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
 }
 
-// Builds one complete 155-feather woodland raptor/owl geometry (+Z forward, ±X wings):
-//   aWing = vec4(spanSigned, vaneTranslucency, barCoord, slotTwistWeight)
 function buildFeatheredBirdGeo() {
   const parts = [];
 
@@ -237,7 +253,6 @@ function buildFeatheredBirdGeo() {
     parts.push(g);
   };
 
-  // 1. Streamlined avian torso & breast
   {
     const torso = new THREE.SphereGeometry(0.20, 12, 10);
     const p = torso.attributes.position;
@@ -249,19 +264,17 @@ function buildFeatheredBirdGeo() {
     tagPart(
       torso,
       (v, c) => {
-        // Dark tawny-umber back, warm buff-cream speckled breast underneath
         const belly = THREE.MathUtils.clamp(-v.y * 4.2 + 0.45, 0, 1);
         c.setRGB(
-          THREE.MathUtils.lerp(0.20, 0.58, belly),
-          THREE.MathUtils.lerp(0.15, 0.48, belly),
-          THREE.MathUtils.lerp(0.11, 0.36, belly)
+          THREE.MathUtils.lerp(0.24, 0.62, belly),
+          THREE.MathUtils.lerp(0.19, 0.54, belly),
+          THREE.MathUtils.lerp(0.15, 0.42, belly)
         );
       },
       () => [0, 0, 0, 0]
     );
   }
 
-  // 2. Rounded owl/hawk head + facial disc + hooked beak
   {
     const head = new THREE.SphereGeometry(0.145, 10, 8);
     head.scale(0.96, 0.88, 1.08);
@@ -271,9 +284,9 @@ function buildFeatheredBirdGeo() {
       (v, c) => {
         const face = THREE.MathUtils.clamp((v.z - 0.48) * 5.0, 0, 1);
         c.setRGB(
-          THREE.MathUtils.lerp(0.22, 0.46, face),
-          THREE.MathUtils.lerp(0.16, 0.37, face),
-          THREE.MathUtils.lerp(0.12, 0.27, face)
+          THREE.MathUtils.lerp(0.26, 0.50, face),
+          THREE.MathUtils.lerp(0.20, 0.42, face),
+          THREE.MathUtils.lerp(0.16, 0.32, face)
         );
       },
       () => [0, 0, 0, 0]
@@ -282,21 +295,19 @@ function buildFeatheredBirdGeo() {
     const beak = new THREE.ConeGeometry(0.036, 0.12, 5);
     beak.rotateX(Math.PI * 0.58);
     beak.translate(0, 0.02, 0.62);
-    tagPart(beak, (_, c) => c.setRGB(0.18, 0.16, 0.14), () => [0, 0, 0, 0]);
+    tagPart(beak, (_, c) => c.setRGB(0.22, 0.20, 0.18), () => [0, 0, 0, 0]);
   }
 
-  // Helper to build one individual arched, tapered 3D feather vane (6 triangles)
   function buildFeatherVane(length, width, camber = 0.025) {
     const segs = 3;
     const pos = [];
     const idx = [];
     for (let s = 0; s <= segs; s++) {
-      const t = s / segs; // 0 = quill base -> 1 = feather tip
+      const t = s / segs;
       const w = width * Math.sin(Math.PI * Math.pow(t, 0.62) * 0.92 + 0.08);
       const yArch = Math.sin(t * Math.PI) * camber;
-      // Asymmetric leading/trailing vane widths (real flight feather aerodynamics!)
       pos.push(-w * 0.36, yArch, -t * length);
-      pos.push(0, yArch + width * 0.05 * (1 - t), -t * length); // stiff central rachis shaft
+      pos.push(0, yArch + width * 0.05 * (1 - t), -t * length);
       pos.push(w * 0.64, yArch, -t * length);
     }
     for (let s = 0; s < segs; s++) {
@@ -310,10 +321,9 @@ function buildFeatheredBirdGeo() {
     return g;
   }
 
-  // 3. Fanned 11-Feather Tail (translucent golden-barred vanes beyond dark tail coverts!)
   const TAIL_COUNT = 11;
   for (let k = 0; k < TAIL_COUNT; k++) {
-    const u = (k / (TAIL_COUNT - 1)) * 2 - 1; // -1 .. +1
+    const u = (k / (TAIL_COUNT - 1)) * 2 - 1;
     const len = 0.56 * (1 - 0.16 * u * u);
     const vane = buildFeatherVane(len, 0.095, 0.015);
     vane.rotateY(u * 0.38);
@@ -325,9 +335,9 @@ function buildFeatheredBirdGeo() {
       (v, c) => {
         const distFromRoot = THREE.MathUtils.clamp((-v.z - 0.36) / len, 0, 1);
         c.setRGB(
-          THREE.MathUtils.lerp(0.22, 0.44, distFromRoot),
-          THREE.MathUtils.lerp(0.16, 0.33, distFromRoot),
-          THREE.MathUtils.lerp(0.11, 0.22, distFromRoot)
+          THREE.MathUtils.lerp(0.26, 0.48, distFromRoot),
+          THREE.MathUtils.lerp(0.20, 0.37, distFromRoot),
+          THREE.MathUtils.lerp(0.15, 0.26, distFromRoot)
         );
       },
       (v) => {
@@ -338,19 +348,13 @@ function buildFeatheredBirdGeo() {
     );
   }
 
-  // 4. Left & Right Articulated Feathered Wings (~72 individual feathers per wing!)
   const HALF_SPAN = 1.28;
   for (const side of [-1, 1]) {
-    // Curved leading-edge arm spar (`shoulder -> wrist -> hand`)
-    const leadingEdgeZ = (sAbs) => {
-      // Forward wrist sweep at s=0.42, graceful swept-back hand tip
-      return 0.14 + Math.sin(sAbs * Math.PI * 0.82) * 0.14 - Math.pow(sAbs, 2.2) * 0.28;
-    };
+    const leadingEdgeZ = (sAbs) => 0.14 + Math.sin(sAbs * Math.PI * 0.82) * 0.14 - Math.pow(sAbs, 2.2) * 0.28;
 
-    // (a) 14 Secondary + 8 Slotted Primary Flight Feathers (`22` flight feathers/wing)
     const FLIGHT_COUNT = 22;
     for (let f = 0; f < FLIGHT_COUNT; f++) {
-      const sAbs = 0.11 + (f / (FLIGHT_COUNT - 1)) * 0.87; // 0.11 -> 0.98
+      const sAbs = 0.11 + (f / (FLIGHT_COUNT - 1)) * 0.87;
       const isPrimary = f >= 14;
       const primFrac = isPrimary ? (f - 14) / 7 : 0;
 
@@ -358,7 +362,6 @@ function buildFeatheredBirdGeo() {
       const rootZ = leadingEdgeZ(sAbs) - 0.04;
       const rootY = 0.03 * Math.sin(sAbs * Math.PI) + f * 0.0006;
 
-      // Broad rounded owl/hawk wing chord + slotted outward-splaying primaries
       const len = isPrimary
         ? (0.58 - Math.pow(primFrac - 0.28, 2) * 0.42)
         : (0.48 + 0.10 * Math.sin((f / 14) * Math.PI));
@@ -367,7 +370,6 @@ function buildFeatheredBirdGeo() {
       const vane = buildFeatherVane(len, width, 0.022);
       if (side < 0) vane.scale(-1, 1, 1);
 
-      // Primaries fan outward from the hand toward the wingtip!
       const splayYaw = isPrimary
         ? -side * (0.28 + primFrac * 0.96)
         : -side * (0.03 + sAbs * 0.10);
@@ -376,7 +378,6 @@ function buildFeatheredBirdGeo() {
       vane.translate(rootX, rootY, rootZ);
 
       if (side < 0) {
-        // Flip triangle winding after negative X mirror
         const idx = vane.index.array;
         for (let t = 0; t < idx.length; t += 3) {
           const tmp = idx[t + 1];
@@ -391,15 +392,14 @@ function buildFeatheredBirdGeo() {
           const spanNorm = Math.min(1, Math.abs(v.x) / HALF_SPAN);
           const chordDist = THREE.MathUtils.clamp((leadingEdgeZ(spanNorm) - v.z) / 0.56, 0, 1);
           c.setRGB(
-            THREE.MathUtils.lerp(0.24, 0.48, chordDist),
-            THREE.MathUtils.lerp(0.17, 0.36, chordDist),
-            THREE.MathUtils.lerp(0.12, 0.23, chordDist)
+            THREE.MathUtils.lerp(0.28, 0.52, chordDist),
+            THREE.MathUtils.lerp(0.21, 0.40, chordDist),
+            THREE.MathUtils.lerp(0.16, 0.28, chordDist)
           );
         },
         (v) => {
           const sNorm = side * Math.min(1.05, Math.abs(v.x) / HALF_SPAN);
           const chordDist = THREE.MathUtils.clamp((leadingEdgeZ(Math.abs(sNorm)) - v.z) / 0.54, 0, 1);
-          // Translucent golden vane beyond the dark coverts!
           const trans = THREE.MathUtils.smoothstep(chordDist, 0.28, 0.90) * 0.95;
           const slotTwist = isPrimary ? (0.35 + 0.65 * primFrac) * chordDist : 0.0;
           return [sNorm, trans, chordDist * 5.0 + f * 0.35, slotTwist];
@@ -407,8 +407,6 @@ function buildFeatheredBirdGeo() {
       );
     }
 
-    // (b) 3 Tiers of Stacked Dark Wing Coverts (`50` shingle covert feathers/wing)
-    //     Keep leading edge & inner arm opaque and dark against bright sky!
     const COVERT_ROWS = [
       { count: 18, len: 0.24, w: 0.088, zOff: 0.01, yOff: 0.018 },
       { count: 17, len: 0.17, w: 0.082, zOff: 0.04, yOff: 0.026 },
@@ -439,12 +437,12 @@ function buildFeatheredBirdGeo() {
         tagPart(
           cov,
           (_, c) => {
-            const shade = 0.17 + r * 0.03 + (k % 3) * 0.015;
-            c.setRGB(shade * 1.15, shade * 0.86, shade * 0.65);
+            const shade = 0.20 + r * 0.03 + (k % 3) * 0.015;
+            c.setRGB(shade * 1.15, shade * 0.90, shade * 0.70);
           },
           (v) => {
             const sNorm = side * Math.min(1.0, Math.abs(v.x) / HALF_SPAN);
-            return [sNorm, 0.0, 0.0, 0.0]; // Coverts stay stacked & dark (`trans = 0`)
+            return [sNorm, 0.0, 0.0, 0.0];
           }
         );
       }
@@ -460,7 +458,7 @@ function buildFeatheredBirdGeo() {
 function createFeatheredBirdMaterial(birdUniforms, hasForestBake, idx) {
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.85,
+    roughness: 0.90,
     metalness: 0.0,
     side: THREE.DoubleSide,
   });
@@ -485,23 +483,18 @@ function createFeatheredBirdMaterial(birdUniforms, hasForestBake, idx) {
          vFeatherData = aWing.yzw;
 
          if (sAbs > 0.01) {
-           // 3-bone articulated wing wave: hand trails wrist & shoulder!
            float wavePhase = uFlapPhase - sAbs * 1.35;
-           // Asymmetric avian stroke: deep powerful downstroke, tucked shallow upstroke
            float stroke = sin(wavePhase) - 0.22 * cos(wavePhase * 2.0);
-           float upStroke = max(0.0, cos(wavePhase)); // > 0 on upward recovery
+           float upStroke = max(0.0, cos(wavePhase));
 
-           // Wing folds inward slightly on upstroke ("on the way up the hand draws back")
            float wristTuck = upStroke * uFlapAmp * smoothstep(0.32, 0.95, sAbs) * 0.16;
            transformed.x *= (1.0 - wristTuck);
            transformed.z -= wristTuck * 0.22;
 
-           // Smooth curved 3-segment elevation arc + gentle glide dihedral
            float armLift = (stroke * 0.58 * uFlapAmp + 0.06 * (1.0 - uFlapAmp)) * pow(sAbs, 1.38);
            transformed.y += armLift;
            transformed.x *= (1.0 - abs(armLift) * 0.14);
 
-           // Outer primaries twist on their shafts during upstroke to open slots!
            float slotTwist = aWing.w * upStroke * uFlapAmp * 0.42;
            transformed.y -= slotTwist * 0.14;
          }
@@ -526,10 +519,8 @@ function createFeatheredBirdMaterial(birdUniforms, hasForestBake, idx) {
         `{
           float transAmt = vFeatherData.x;
           float barCoord = vFeatherData.y;
-
-          // Subtle owl/hawk dark barring across flight & tail vanes
           float bars = smoothstep(-0.35, 0.45, sin(barCoord * 8.5));
-          float barShade = mix(1.0, 0.58 + 0.42 * bars, step(0.02, transAmt));
+          float barShade = mix(1.0, 0.62 + 0.38 * bars, step(0.02, transAmt));
 
           vec3 N = normalize(gl_FrontFacing ? vBirdWNrm : -vBirdWNrm);
           vec3 V = normalize(cameraPosition - vBirdWPos);
@@ -538,18 +529,25 @@ function createFeatheredBirdMaterial(birdUniforms, hasForestBake, idx) {
             vec3 domB = sampleForestDeepSun(vBirdWPos);
             float sunVis = domB.x;
             float ndl = clamp(dot(N, uSunBakeDir) * 0.5 + 0.5, 0.0, 1.0);
-            vec3 litCol = diffuseColor.rgb * barShade * mix(
-              vec3(0.24, 0.30, 0.36),
-              uAtmoSunColor * 1.15,
+
+            // Snowy-owl slate/white plumage in Winter mode!
+            vec3 basePlumage = mix(
+              diffuseColor.rgb * barShade,
+              mix(vec3(0.28, 0.40, 0.65), vec3(0.96, 0.96, 0.94), 0.55 + 0.45 * bars),
+              uWinterMix
+            );
+
+            vec3 litCol = basePlumage * mix(
+              vec3(0.32, 0.40, 0.54),
+              uAtmoSunColor * 1.18,
               ndl * sunVis
             );
 
-            // Golden backlit feather transmission ("Against the sun its flight and tail
-            // feathers let the light through, golden... dark bars showing as shadows")
             float backSun = pow(clamp(dot(V, -uSunBakeDir), 0.0, 1.0), 1.8);
-            vec3 goldGlow = vec3(1.18, 0.80, 0.28) * transAmt * (0.35 + 0.65 * bars)
-                          * (0.28 + 0.85 * backSun) * (0.25 + 0.75 * sunVis);
-            litCol += goldGlow * 0.78;
+            vec3 goldGlow = mix(vec3(1.15, 0.82, 0.34), vec3(0.75, 0.86, 1.05), uWinterMix)
+                          * transAmt * (0.35 + 0.65 * bars)
+                          * (0.28 + 0.80 * backSun) * (0.25 + 0.75 * sunVis);
+            litCol += goldGlow * 0.72;
 
             outgoingLight = applyForestAirLight(litCol, vBirdWPos, gl_FragCoord.xy);
           ` : /* glsl */ `
@@ -560,6 +558,6 @@ function createFeatheredBirdMaterial(birdUniforms, hasForestBake, idx) {
       );
   };
 
-  mat.customProgramCacheKey = () => `feathered-owl-v2-${hasForestBake ? 'fb' : '0'}-${idx === 0 ? 'h' : 'f'}`;
+  mat.customProgramCacheKey = () => `wc-feathered-owl-v3-${hasForestBake ? 'fb' : '0'}-${idx === 0 ? 'h' : 'f'}`;
   return mat;
 }

@@ -495,7 +495,11 @@ export function createStream(forestBake = null) {
             uniforms.uSkyColor.value.copy(world.PALETTE.skyMid);
           }
         }
-        leaves.update(dt, uniforms.uTime.value);
+        const wMix = forestBake ? forestBake.uniforms.uWinterMix.value : 0.0;
+        leaves.mesh.visible = wMix < 0.6;
+        if (leaves.mesh.visible) {
+          leaves.update(dt, uniforms.uTime.value);
+        }
       },
     };
   });
@@ -641,14 +645,18 @@ function makePainterlyBoulderMaterial(rockTex, uniforms, hasForestBake) {
           float wetRim = 1.0 - smoothstep(-0.02, 0.24, dy);
           albedo *= mix(1.0, 0.52, wetRim);
 
-          // Natural Half-Lambert + crisp mineral facet contrast
+          // Painterly Watercolor Wash + Winter Snow Caps on Boulders
           float ndl = dot(N, uSunDir);
-          float sunFace = smoothstep(-0.06, 0.45, ndl) * shadow;
+          float sunFace = smoothstep(0.02, 0.38, ndl * 0.5 + 0.32) * shadow;
+          float rockMeniscus = exp(-pow((sunFace - 0.38) / 0.09, 2.0)) * 0.14;
           float skyUp = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
-          float underCutAO = smoothstep(-0.65, 0.15, N.y) * 0.38 + 0.62;
-          vec3 shadowLight = mix(vec3(0.20, 0.26, 0.28), vec3(0.42, 0.49, 0.50), skyUp) * rockSkyAO * underCutAO;
-          vec3 sunLight = vec3(1.12, 1.01, 0.84);
-          vec3 rockCol = albedo * mix(shadowLight, sunLight, sunFace);
+          float underCutAO = smoothstep(-0.65, 0.15, N.y) * 0.32 + 0.68;
+          vec3 shadowLight = mix(vec3(0.22, 0.32, 0.50), vec3(0.46, 0.56, 0.70), skyUp) * rockSkyAO * underCutAO;
+          vec3 sunLight = vec3(1.16, 1.08, 0.94);
+          vec3 rockCol = albedo * mix(shadowLight, sunLight, sunFace) * (1.0 - rockMeniscus);
+          ${hasForestBake ? `float snowShelf = smoothstep(0.32, 0.68, N.y) * smoothstep(0.06, 0.24, dy);
+          vec3 boulderSnow = mix(vec3(0.21, 0.33, 0.62), vec3(1.18, 1.14, 1.04), sunFace);
+          rockCol = mix(rockCol, boulderSnow, snowShelf * uWinterMix * 0.90);` : ''}
 
           vec3 V = normalize(cameraPosition - vRockWPos);
           vec3 H = normalize(uSunDir + V);
@@ -990,10 +998,11 @@ function buildWaterRibbon(uniforms, hasForestBake) {
           vec3 V = normalize(cameraPosition - vWPos);
           float NdotV = clamp(dot(wNormal, V), 0.0, 1.0);
 
+          ${hasForestBake ? 'float wMixW = uWinterMix;' : 'float wMixW = 0.0;'}
           vec3 sunTint = mix(vec3(1.0), uSunColor, 0.22);
-          vec3 cSunShallow = vec3(0.58, 0.75, 0.68) * sunTint;
-          vec3 cSunDeep    = vec3(0.38, 0.60, 0.54) * sunTint;
-          vec3 cShadeDeep  = vec3(0.038, 0.092, 0.088);
+          vec3 cSunShallow = mix(vec3(0.52, 0.76, 0.76), vec3(0.48, 0.66, 0.92), wMixW) * sunTint;
+          vec3 cSunDeep    = mix(vec3(0.30, 0.58, 0.62), vec3(0.24, 0.42, 0.74), wMixW) * sunTint;
+          vec3 cShadeDeep  = mix(vec3(0.075, 0.165, 0.310), vec3(0.095, 0.195, 0.440), wMixW);
           float depthFactor = 1.0 - exp(-depth * 0.58);
           vec3 sunlitCol = mix(cSunShallow, cSunDeep, depthFactor);
           vec3 waterCol  = mix(cShadeDeep, sunlitCol, shadow);
@@ -1113,8 +1122,12 @@ function buildWaterRibbon(uniforms, hasForestBake) {
               vec3 transmit = exp(-depth * vec3(0.46, 0.18, 0.23));
               vec3 bodyCol = refracted * mix(vec3(0.84, 0.96, 0.92), transmit, clamp(depth * 0.55, 0.0, 1.0));
 
-              vec3 scatterCol = mix(vec3(0.020, 0.062, 0.058), vec3(0.22, 0.42, 0.38), shadow);
-              float scatterAmt = clamp(1.0 - exp(-depth * 0.26), 0.0, 0.42);
+              vec3 scatterCol = mix(
+                mix(vec3(0.065, 0.145, 0.275), vec3(0.24, 0.48, 0.48), shadow),
+                mix(vec3(0.105, 0.205, 0.450), vec3(0.32, 0.50, 0.80), shadow),
+                wMixW
+              );
+              float scatterAmt = clamp(1.0 - exp(-depth * 0.32), 0.0, 0.52);
               bodyCol = mix(bodyCol, scatterCol, scatterAmt);
 
               bodyCol *= mix(0.85, 1.13, smoothstep(0.32, 0.95, rippleRelief));
