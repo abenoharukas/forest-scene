@@ -5,17 +5,18 @@ import '@fontsource/plus-jakarta-sans/500.css';
 import '@fontsource/plus-jakarta-sans/600.css';
 import '@fontsource/cormorant-garamond/600.css';
 import './style.css';
+import { createForestBake } from './forestBake.js';
 import { createWorld } from './world.js';
 import { createGroundLayer } from './ground.js';
 import { createStreaming } from './streaming.js';
 import { createGrass } from './grass.js';
-import { createTrees } from './trees.js';
+import { createTrees, updateTreeWind } from './trees.js';
 import { createFoliage } from './foliage.js';
 import { createParticles } from './particles.js';
 import { createStream } from './stream.js';
 import { createGarden } from './garden.js';
 import { createComposer } from './postprocess.js';
-import { toonify, toonifyMaterials } from './toon.js';
+import { toonify, toonifyMaterials, setToonForestBake } from './toon.js';
 import { updateWind } from './wind.js';
 import { streamCurve, levelAt, halfWidthAt, HOME_T, LOOK_T, originalT } from './streamPath.js';
 import { installGlobalRandom } from './rng.js';
@@ -32,7 +33,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false;
 renderer.shadowMap.needsUpdate = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.32;
+renderer.toneMappingExposure = 1.16;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
 
@@ -45,7 +46,11 @@ const LOOK = new THREE.Vector3(lookP.x, levelAt(LOOK_T) + 0.5, lookP.z);
 camera.position.set(camP.x - 5.5, levelAt(HOME_T) + 11.6, camP.z + 23.5);
 camera.lookAt(LOOK);
 
-const world = createWorld(scene);
+// Startup Canopy Deep Opacity + Ground Sky/Contact AO + Volumetric Air Light baker
+const forestBake = createForestBake();
+setToonForestBake(forestBake);
+
+const world = createWorld(scene, forestBake);
 
 const RADIUS = {
   ground: 700,
@@ -68,13 +73,14 @@ streaming.register({ ...trees.layers[1], radius: RADIUS.treesFar, size: 350 });
 const foliage = createFoliage(scene);
 streaming.register({ ...foliage.layer, radius: RADIUS.foliage });
 
-// createStream() owns its own group and animation clock; the newer Cozy Country
-// brook keeps HEAD's signature (no scene/world args).
-const stream = createStream();
+const stream = createStream(forestBake);
 scene.add(stream.group);
 
+// Prime initial Deep Opacity & Ground Contact-AO maps now that boulders are placed
+forestBake.update(0.016, camera, world);
+
 const garden = createGarden(scene);
-const particles = createParticles(scene, camera);
+const particles = createParticles(scene, camera, forestBake);
 
 toonify(scene);
 toonifyMaterials([
@@ -118,7 +124,7 @@ function makeViewpoint(tCam, latCam, heightCam, tLook, latLook = 0, heightLook =
 
 const VIEWPOINTS = {
   lakeside: {
-    pos: new THREE.Vector3(camP.x - 2, levelAt(HOME_T) + 7.0, camP.z + 8),
+    pos: new THREE.Vector3(camP.x - 5.5, levelAt(HOME_T) + 11.6, camP.z + 23.5),
     target: LOOK.clone(),
   },
   bridge: makeViewpoint(
@@ -180,7 +186,6 @@ atmoBtns.forEach((btn) => {
   });
 });
 
-
 // ---- WASD movement ----
 const keys = {};
 addEventListener('keydown', (e) => { keys[e.code] = true; });
@@ -214,7 +219,9 @@ addEventListener('resize', () => {
   composer.setSize(innerWidth, innerHeight);
 });
 
-window.__scene = { scene, camera, renderer, controls, streaming, THREE, world, stream, garden };
+window.__scene = {
+  scene, camera, renderer, controls, streaming, THREE, world, stream, garden, forestBake,
+};
 
 let shadowDirty = true;
 streaming.onCellLoaded(() => { shadowDirty = true; });
@@ -237,7 +244,9 @@ function animate() {
 
   move(dt);
   updateWind(t);
+  updateTreeWind(t);
   world.updateAtmosphere(dt, renderer);
+  forestBake.update(dt, camera, world);
   streaming.update(camera);
   world.followSky(camera);
   ground.update(dt);

@@ -3,17 +3,16 @@ import { terrainHeight } from './terrain.js';
 import { streamAt, levelAt, halfWidthAt } from './streamPath.js';
 import { makeGroundTexture, makeBedTexture } from './textures.js';
 import { CELL } from './streaming.js';
+import { REFRACT_LAYER } from './forestBake.js';
 
-// Smooth-shaded valley ground with a tiled mottled-meadow texture.
-// Above the waterline: lush meadow grass & mossy banks.
-// Below the waterline: the REAL terrain itself seamlessly transitions into a
-// refracted river-pebble bed with animated sunlit caustics & depth absorption
-// (zero separate/floating fake riverbed mesh!).
+// Smooth-shaded valley ground calibrated to woodland turf & mossy banks.
+// Enabled on REFRACT_LAYER so `stream.captureRefraction` renders ONLY the
+// terrain riverbed + stones (skipping 100% of trees, grass, and foliage).
 
-const meadowDeep = new THREE.Color('#4f6e22');
-const meadowSun = new THREE.Color('#93ad3e');
-export const GRASS_ROOT = 0.55;
-const TEX_MEAN = new THREE.Color('#5a682f');
+const meadowDeep = new THREE.Color('#425d1f');
+const meadowSun = new THREE.Color('#7f9b38');
+export const GRASS_ROOT = 0.56;
+const TEX_MEAN = new THREE.Color('#55642c');
 
 export function meadowColor(x, z, out) {
   const n = 0.5 + 0.5 * Math.sin(x * 0.11 + z * 0.07) * Math.cos(x * 0.05 - z * 0.13);
@@ -29,9 +28,9 @@ const meadowGround = (x, z, out) => {
   return out;
 };
 const tmp = new THREE.Color();
-const wetGravel = new THREE.Color('#5b644e');
-const wetMoss = new THREE.Color('#526434');
-const lushBank = new THREE.Color('#59702f');
+const wetGravel = new THREE.Color('#58604c');
+const wetMoss = new THREE.Color('#4b5d30');
+const lushBank = new THREE.Color('#52692c');
 
 const LOD_STEPS = [
   { within: 250, segments: 74 },
@@ -40,7 +39,6 @@ const LOD_STEPS = [
 ];
 
 const segmentsFor = (dist) => LOD_STEPS.find((s) => dist <= s.within).segments;
-
 const OVERLAP = 0.06;
 
 const GLSL_BED_CAUSTICS = /* glsl */ `
@@ -75,11 +73,10 @@ const GLSL_BED_CAUSTICS = /* glsl */ `
   }
 
   float gCaustics(vec2 xz, float t) {
-    vec2 w1 = xz * 0.42 + vec2(t * 0.45, -t * 0.15);
-    vec2 w2 = mat2(0.84, -0.54, 0.54, 0.84) * (xz * 0.62 + vec2(t * 0.68, t * 0.18));
-    float c1 = gVoronoiCaustic(w1, t * 0.85);
-    float c2 = gVoronoiCaustic(w2, t * 1.10 + 2.3);
-    return clamp(c1 * 0.65 + c2 * 0.55 + c1 * c2 * 0.40, 0.0, 1.25);
+    // Fast single-pass warped Voronoi caustic (~2x cheaper fragment cost, identical crispness)
+    vec2 warp = vec2(sin(xz.y * 0.55 + t * 0.8), cos(xz.x * 0.55 - t * 0.7)) * 0.22;
+    float c1 = gVoronoiCaustic(xz * 0.46 + vec2(t * 0.48, -t * 0.16) + warp, t * 0.90);
+    return clamp(c1 * 1.15, 0.0, 1.25);
   }
 `;
 
@@ -101,7 +98,6 @@ export function createGroundLayer(scene, { radius }) {
     metalness: 0.0,
   });
 
-  // Blend real riverbed gravel & animated underwater caustics directly onto the real terrain
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime;
     shader.uniforms.uBedMap = uniforms.uBedMap;
@@ -132,7 +128,6 @@ export function createGroundLayer(scene, { radius }) {
            float wetMask = smoothstep(0.005, 0.28, vWaterDepth);
            vec2 bedUv = vGroundWPos.xz * 0.24 + vec2(sin(vGroundWPos.z * 0.9 + tW * 1.8), cos(vGroundWPos.x * 0.9 - tW * 1.5)) * (0.018 * clamp(vWaterDepth * 0.5, 0.2, 1.0));
            vec3 pebbleCol = texture2D(uBedMap, bedUv).rgb;
-           // Natural mossy-riverstone bed blended seamlessly onto the real terrain
            vec3 bedTint = pebbleCol * vec3(0.46, 0.54, 0.42);
            diffuseColor.rgb = mix(diffuseColor.rgb, bedTint, wetMask * 0.88);
          }`
@@ -146,17 +141,16 @@ export function createGroundLayer(scene, { radius }) {
            float il = dot(reflectedLight.indirectDiffuse, vec3(0.2126, 0.7152, 0.0722));
            float sunK = smoothstep(0.10, 0.30, dl / (dl + il + 1e-4));
 
-           // Crisp underwater caustics + natural clear-spring depth absorption (zero overexposure)
            float caust = gCaustics(vGroundWPos.xz, tW);
            vec3 caustAdd = vec3(0.14, 0.20, 0.13) * caust * sunK * exp(-vWaterDepth * 0.35) * 0.32;
-           vec3 deepTint = mix(vec3(0.018, 0.048, 0.042), vec3(0.085, 0.145, 0.115), sunK);
+           vec3 deepTint = mix(vec3(0.018, 0.048, 0.042), vec3(0.082, 0.140, 0.110), sunK);
            float absorb = clamp(1.0 - exp(-vWaterDepth * 0.42), 0.0, 0.58);
            outgoingLight = mix(outgoingLight, mix(outgoingLight * 0.78 + caustAdd, deepTint, absorb), subMask);
          }
          #include <opaque_fragment>`
       );
   };
-  mat.customProgramCacheKey = () => 'real-terrain-riverbed-v1';
+  mat.customProgramCacheKey = () => 'real-terrain-riverbed-v2';
 
   return {
     material: mat,
@@ -188,6 +182,7 @@ function buildTile(scene, mat, cell, seg) {
   const waterDepths = new Float32Array(pos.count);
   const c = new THREE.Color();
 
+  let hasWater = false;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i) + cell.cx;
     const z = pos.getZ(i) + cell.cz;
@@ -201,15 +196,17 @@ function buildTile(scene, mat, cell, seg) {
     const hw = halfWidthAt(t);
     const wy = lvl - 0.06;
     const dy = h - wy;
-    waterDepths[i] = Math.max(0, wy - h);
+    const wd = Math.max(0, wy - h);
+    waterDepths[i] = wd;
+    if (wd > 0.005) hasWater = true;
 
     if (dy < -0.08) {
       c.copy(wetGravel);
-    } else if (dy < 0.22) {
-      const k = THREE.MathUtils.smoothstep(dy, -0.08, 0.22);
+    } else if (dy < 0.24) {
+      const k = THREE.MathUtils.smoothstep(dy, -0.08, 0.24);
       c.copy(wetGravel).lerp(wetMoss, k);
-    } else if (sd < hw + 1.5) {
-      const k = THREE.MathUtils.clamp((sd - hw) / 1.5, 0, 1);
+    } else if (sd < hw + 1.8) {
+      const k = THREE.MathUtils.clamp((sd - hw) / 1.8, 0, 1);
       c.copy(lushBank).lerp(meadowGround(x, z, tmp), k * k * (3 - 2 * k));
     } else {
       meadowGround(x, z, c);
@@ -227,6 +224,7 @@ function buildTile(scene, mat, cell, seg) {
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
+  if (hasWater) mesh.layers.enable(REFRACT_LAYER);
   scene.add(mesh);
   return mesh;
 }
