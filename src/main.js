@@ -186,6 +186,24 @@ seasonBtns.forEach((btn) => {
   });
 });
 
+const urlSeason = new URLSearchParams(location.search).get('season');
+if (urlSeason) {
+  const matchBtn = [...seasonBtns].find((b) => b.dataset.season === urlSeason);
+  if (matchBtn) {
+    seasonBtns.forEach((b) => b.classList.remove('is-active'));
+    matchBtn.classList.add('is-active');
+    world.setSeason(urlSeason);
+    forestBake.uniforms.uSeason.value.set(
+      urlSeason === 'spring' ? 1 : 0,
+      urlSeason === 'summer' ? 1 : 0,
+      urlSeason === 'autumn' ? 1 : 0,
+      urlSeason === 'winter' ? 1 : 0
+    );
+    forestBake.uniforms.uWinterMix.value = urlSeason === 'winter' ? 1 : 0;
+    world.updateAtmosphere(10, renderer);
+  }
+}
+
 const lightBtns = document.querySelectorAll('[data-light]');
 lightBtns.forEach((btn) => {
   btn.addEventListener('click', () => {

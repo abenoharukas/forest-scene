@@ -556,7 +556,7 @@ function finalizeWildCrownMesh(meshData, {
     groupFormNrm[o + 2] = sz / fl;
   }
 
-  // 3. `Id` Rough 2-Octave 3D Perlin Displacement (`ig = horizStretch`)
+  // 3. `Id` Rough Multi-Octave 3D Perlin Displacement (`ig = horizStretch`)
   const offX = (rand() - 0.5) * 40.0;
   const offY = (rand() - 0.5) * 40.0;
   const offZ = (rand() - 0.5) * 40.0;
@@ -572,12 +572,13 @@ function finalizeWildCrownMesh(meshData, {
 
     const n1 = perlin3(sx, sy, sz);
     const n2 = perlin3(sx * 2.03 + 3.1, sy * 2.03 + 3.1, sz * 2.03 + 3.1);
-    const d = (n1 + 0.45 * n2) * 1.6 * dispAmp;
+    const n3 = perlin3(sx * 4.17 + 7.9, sy * 4.17 + 7.9, sz * 4.17 + 7.9);
+    const d = (n1 + 0.48 * n2 + 0.22 * n3) * 1.55 * dispAmp;
 
     // Displace horizontally slightly more than vertically so boughs flare like brush sweeps!
-    groupDispPos[o]     = px + groupNrm[o] * d * 1.18;
-    groupDispPos[o + 1] = py + groupNrm[o + 1] * d * 0.78;
-    groupDispPos[o + 2] = pz + groupNrm[o + 2] * d * 1.18;
+    groupDispPos[o]     = px + groupNrm[o] * d * 1.22;
+    groupDispPos[o + 1] = py + groupNrm[o + 1] * d * 0.80;
+    groupDispPos[o + 2] = pz + groupNrm[o + 2] * d * 1.22;
   }
 
   const outPos = new Float32Array(vCount * 3);
@@ -983,6 +984,9 @@ function growWildSpruceVariant(meta, { seed, detail = 'near' }) {
 // B. Four-Season 3D Foliage-Cloud Broadleaf (`beech`, `ginkgo`, `mapleOrange`)
 //    Sculptural Pipe-Model branches + closed Perlin-displaced 3D cloud lobes!
 // ============================================================================
+// B. Four-Season 3D Foliage-Cloud Broadleaf (`beech`, `ginkgo`, `mapleOrange`)
+//    Organic multi-order curved branches + coalescing multi-scale foliage masses!
+// ============================================================================
 function growWildBroadleafVariant(meta, { seed, detail = 'near', habit = 'spreading' }) {
   const rand = localRng(seed);
   const H = meta.crownTop;
@@ -990,127 +994,217 @@ function growWildBroadleafVariant(meta, { seed, detail = 'near', habit = 'spread
   const crownSpan = H - crownBase;
   const R = meta.radius;
   const isFar = detail === 'far';
+  const isUpright = habit === 'upright';
 
   const nodes = [];
   const addNode = (parent, p, order, isBole = false) => {
     const id = nodes.length;
-    nodes.push({ id, parent, pos: p.clone(), order, isBole, children: [], area: 0, radius: 0.025 });
+    nodes.push({ id, parent, pos: p.clone(), order, isBole, children: [], area: 0, radius: 0.018 });
     if (parent >= 0) nodes[parent].children.push(id);
     return id;
   };
 
-  const forkHeight = crownBase + crownSpan * (habit === 'upright' ? 0.44 : 0.30);
+  // 1. Sinuous trunk (`bole`) that rises & forks naturally into upper crown leaders
+  const forkHeight = crownBase + crownSpan * (isUpright ? 0.34 : 0.24);
   const boleSteps = isFar ? 4 : 6;
   const sweepDir = rand() * Math.PI * 2;
-  const sweepAmp = 0.18 + rand() * 0.22;
-  let prevId = addNode(-1, new THREE.Vector3(0, -0.16, 0), 0, true);
+  const sweepAmp = 0.16 + rand() * 0.24;
+  let prevId = addNode(-1, new THREE.Vector3(0, -0.18, 0), 0, true);
 
   for (let s = 1; s <= boleSteps; s++) {
     const t = s / boleSteps;
-    const bend = Math.sin(t * Math.PI * 0.85) * sweepAmp;
+    const bend = Math.sin(t * Math.PI * 0.90) * sweepAmp;
+    const wobble = (rand() - 0.5) * 0.08 * t;
     prevId = addNode(
       prevId,
-      new THREE.Vector3(Math.cos(sweepDir) * bend, forkHeight * t, Math.sin(sweepDir) * bend),
+      new THREE.Vector3(
+        Math.cos(sweepDir) * bend + wobble,
+        forkHeight * t,
+        Math.sin(sweepDir) * bend + wobble
+      ),
       0,
       true
     );
   }
-  const topForkId = prevId;
+  const mainForkId = prevId;
+
+  // Continue into 2-3 crooked ascending crown leaders so the upper canopy is
+  // structurally supported (no floating top disc on a straight pole!)
+  const leaderCount = isFar ? 2 : 3;
+  const leaderTopIds = [];
+  const baseAz = rand() * Math.PI * 2;
+  for (let li = 0; li < leaderCount; li++) {
+    const laz = baseAz + (li / leaderCount) * Math.PI * 2 + (rand() - 0.5) * 0.45;
+    const spread = (isUpright ? 0.24 : 0.38) * (0.7 + rand() * 0.5);
+    const lDir = new THREE.Vector3(Math.cos(laz) * spread, 0.92, Math.sin(laz) * spread).normalize();
+    const leaderLen = crownSpan * (isUpright ? 0.62 : 0.52) * (0.85 + rand() * 0.25);
+    const segs = isFar ? 2 : 3;
+    let curId = mainForkId;
+    let curDir = lDir.clone();
+    for (let s = 1; s <= segs; s++) {
+      const pPos = nodes[curId].pos;
+      curDir.x += (rand() - 0.5) * 0.22;
+      curDir.z += (rand() - 0.5) * 0.22;
+      curDir.y += 0.08;
+      curDir.normalize();
+      const nextPos = pPos.clone().addScaledVector(curDir, leaderLen / segs);
+      curId = addNode(curId, nextPos, 1, s === 1);
+    }
+    leaderTopIds.push({ id: curId, az: laz });
+  }
 
   const cloudCenters = [];
-  const nLimbs = isFar ? 5 : 7;
+  const sprayLobes = [];
 
-  for (let k = 0; k < nLimbs; k++) {
-    const frac = k / Math.max(1, nLimbs - 1);
-    const az = k * 2.39996 + (rand() - 0.5) * 0.32;
-    const attachY = crownBase + crownSpan * (0.06 + 0.38 * frac);
+  // Helper to grow an organic multi-segment curved limb with secondary boughs & twigs
+  const growCurvedLimb = (attachId, az, elev, reach, orderBase) => {
+    const segs = isFar ? 2 : 3;
+    let curId = attachId;
+    const horiz = Math.sqrt(Math.max(0.10, 1 - elev * elev));
+    const curDir = new THREE.Vector3(Math.cos(az) * horiz, elev, Math.sin(az) * horiz).normalize();
+    let midAttachId = attachId;
 
-    let attachId = topForkId;
-    let bestDy = Infinity;
-    for (let i = 1; i < nodes.length; i++) {
-      if (!nodes[i].isBole) continue;
-      const dy = Math.abs(nodes[i].pos.y - attachY);
-      if (dy < bestDy) { bestDy = dy; attachId = i; }
+    for (let s = 1; s <= segs; s++) {
+      const frac = s / segs;
+      // Gentle upward/outward arch + organic gnarl
+      curDir.x += (rand() - 0.5) * 0.18;
+      curDir.z += (rand() - 0.5) * 0.18;
+      curDir.y += (isUpright ? 0.10 : 0.04) * (1.0 - frac * 0.5);
+      curDir.normalize();
+
+      const segLen = (reach / segs) * (0.9 + rand() * 0.2);
+      const nextP = nodes[curId].pos.clone().addScaledVector(curDir, segLen);
+      curId = addNode(curId, nextP, orderBase, false);
+      if (s === 1 || (segs === 3 && s === 2)) midAttachId = curId;
     }
 
-    const startP = nodes[attachId].pos.clone();
-    const elev = habit === 'upright' ? 0.48 + 0.34 * frac : 0.24 + 0.44 * frac;
-    const horiz = Math.sqrt(Math.max(0.08, 1 - elev * elev));
-    const dir = new THREE.Vector3(Math.cos(az) * horiz, elev, Math.sin(az) * horiz).normalize();
-    const reach = R * (0.64 + 0.26 * Math.sin(Math.PI * (0.2 + 0.7 * frac)));
+    // Mid-bough foliage cushion so crown has continuous overlapping volume
+    const midP = nodes[midAttachId].pos;
+    cloudCenters.push({
+      center: midP.clone().add(new THREE.Vector3(0, R * 0.05, 0)),
+      pivot: midP.clone(),
+      radX: R * (0.28 + rand() * 0.10),
+      radY: R * (isUpright ? 0.24 : 0.20),
+      keepRank: 0.14 + rand() * 0.18,
+      detail: isFar ? 1 : 2,
+    });
 
-    const midP = startP.clone().addScaledVector(dir, reach * 0.52);
-    const midId = addNode(attachId, midP, 1, false);
-
-    for (const fSign of [-1, 1]) {
-      const fAz = az + fSign * (0.34 + rand() * 0.18);
-      const subElev = habit === 'upright' ? elev * 0.85 : elev * 0.58;
+    // Asymmetric secondary boughs forking from mid & outer primary limb
+    const nSub = isFar ? 2 : 3;
+    for (let bi = 0; bi < nSub; bi++) {
+      const branchFrom = bi === 0 ? midAttachId : curId;
+      const sideSign = bi % 2 === 0 ? 1 : -1;
+      const subAz = az + sideSign * (0.38 + rand() * 0.35) + (rand() - 0.5) * 0.20;
+      const subElev = THREE.MathUtils.clamp(elev + (bi === 2 ? 0.18 : -0.04) + (rand() - 0.5) * 0.18, 0.06, 0.85);
       const subH = Math.sqrt(Math.max(0.08, 1 - subElev * subElev));
-      const subDir = new THREE.Vector3(Math.cos(fAz) * subH, subElev, Math.sin(fAz) * subH).normalize();
-      const endP = midP.clone().addScaledVector(subDir, reach * 0.50);
-      addNode(midId, endP, 2, false);
+      const subDir = new THREE.Vector3(Math.cos(subAz) * subH, subElev, Math.sin(subAz) * subH).normalize();
+      const subReach = reach * (0.44 + rand() * 0.18);
 
+      const subMidP = nodes[branchFrom].pos.clone().addScaledVector(subDir, subReach * 0.52);
+      const subMidId = addNode(branchFrom, subMidP, orderBase + 1, false);
+      const twigDir = subDir.clone().add(new THREE.Vector3((rand() - 0.5) * 0.28, 0.12, (rand() - 0.5) * 0.28)).normalize();
+      const subEndP = subMidP.clone().addScaledVector(twigDir, subReach * 0.50);
+      addNode(subMidId, subEndP, orderBase + 2, false);
+
+      // Fine tertiary twig for winter silhouette & outer crown structure
+      if (!isFar && rand() < 0.75) {
+        const twAz = subAz - sideSign * (0.45 + rand() * 0.3);
+        const twDir = new THREE.Vector3(Math.cos(twAz) * 0.8, subElev + 0.22, Math.sin(twAz) * 0.8).normalize();
+        addNode(subMidId, subMidP.clone().addScaledVector(twDir, subReach * 0.42), orderBase + 2, false);
+      }
+
+      // Smaller, irregular bough-end foliage cluster (avoids puffy clay pillows)
       cloudCenters.push({
-        center: endP.clone().add(new THREE.Vector3(0, 0.22, 0)),
-        pivot: endP.clone(),
-        radX: R * (0.38 + rand() * 0.13),
-        radY: R * (habit === 'upright' ? 0.34 : 0.24),
-        keepRank: 0.18 + rand() * 0.32,
+        center: subEndP.clone().add(new THREE.Vector3(0, R * 0.03, 0)),
+        pivot: subMidP.clone(),
+        radX: R * (0.25 + rand() * 0.10),
+        radY: R * (isUpright ? 0.22 : 0.18) * (0.88 + rand() * 0.24),
+        keepRank: 0.34 + rand() * 0.34,
+        detail: isFar ? 1 : 2,
       });
 
-      // Satellite sub-puff for billowing Ghibli/watercolor cloud silhouette
-      if (!isFar) {
-        const satAng = fAz + fSign * 0.42;
-        const satOff = new THREE.Vector3(
-          Math.cos(satAng) * R * 0.22,
-          (rand() - 0.35) * R * 0.16,
-          Math.sin(satAng) * R * 0.22
-        );
-        cloudCenters.push({
-          center: endP.clone().add(satOff).add(new THREE.Vector3(0, 0.18, 0)),
-          pivot: endP.clone(),
-          radX: R * (0.28 + rand() * 0.10),
-          radY: R * (habit === 'upright' ? 0.26 : 0.19),
-          keepRank: 0.55 + rand() * 0.40,
+      // Fanned, scalloped leaf-spray lobes extending from the twig for ragged, feathery edges
+      const nSprays = isFar ? 1 : 2;
+      for (let spi = 0; spi < nSprays; spi++) {
+        const spAz = subAz + (spi === 0 ? -0.34 : 0.38) + (rand() - 0.5) * 0.22;
+        const spElev = THREE.MathUtils.clamp(subElev + (spi === 0 ? 0.12 : -0.06), -0.1, 0.88);
+        const spH = Math.sqrt(Math.max(0.08, 1 - spElev * spElev));
+        const spDir = new THREE.Vector3(Math.cos(spAz) * spH, spElev, Math.sin(spAz) * spH).normalize();
+        sprayLobes.push({
+          origin: spi === 0 ? subMidP.clone() : subEndP.clone().addScaledVector(twigDir, -0.18),
+          dir: spDir,
+          len: R * (0.42 + rand() * 0.18),
+          width: R * (0.24 + rand() * 0.09),
+          thick: R * (0.16 + rand() * 0.06),
+          droop: isUpright ? 0.02 : 0.09,
+          hollowBase: 0.22,
+          keepRank: 0.56 + rand() * 0.38,
         });
       }
     }
+  };
+
+  // 2. Primary spreading limbs at staggered heights along upper bole & leaders
+  const nLimbs = isFar ? 5 : 7;
+  for (let k = 0; k < nLimbs; k++) {
+    const frac = k / Math.max(1, nLimbs - 1);
+    const az = k * 2.39996 + (rand() - 0.5) * 0.38;
+    const attachY = crownBase + crownSpan * (0.04 + 0.42 * frac);
+
+    let attachId = mainForkId;
+    let bestScore = Infinity;
+    for (let i = 1; i < nodes.length; i++) {
+      if (nodes[i].order > 1) continue;
+      const dy = Math.abs(nodes[i].pos.y - attachY);
+      if (dy < bestScore) { bestScore = dy; attachId = i; }
+    }
+
+    const elev = isUpright ? 0.44 + 0.34 * frac : 0.18 + 0.42 * frac;
+    const reach = R * (0.64 + 0.24 * Math.sin(Math.PI * (0.18 + 0.72 * frac)));
+    growCurvedLimb(attachId, az, elev, reach, 1);
   }
 
-  // Crown-apex cloud
-  const apexPos = new THREE.Vector3(
-    (rand() - 0.5) * 0.35,
-    crownBase + crownSpan * 0.84,
-    (rand() - 0.5) * 0.35
-  );
-  addNode(topForkId, apexPos.clone().add(new THREE.Vector3(0, -0.45, 0)), 1, false);
-  cloudCenters.push({
-    center: apexPos,
-    pivot: apexPos.clone().add(new THREE.Vector3(0, -0.2, 0)),
-    radX: R * 0.46,
-    radY: R * 0.30,
-    keepRank: 0.10,
-  });
+  // 3. Upper crown-leader foliage masses so the dome/apex is lush and continuous
+  for (let li = 0; li < leaderTopIds.length; li++) {
+    const lTop = leaderTopIds[li];
+    const topPos = nodes[lTop.id].pos;
+    // Terminal twigs on leader
+    for (let s = 0; s < 2; s++) {
+      const tAz = lTop.az + (s === 0 ? -0.5 : 0.5) + (rand() - 0.5) * 0.3;
+      const tDir = new THREE.Vector3(Math.cos(tAz) * 0.55, 0.82, Math.sin(tAz) * 0.55).normalize();
+      const twEnd = topPos.clone().addScaledVector(tDir, R * 0.34);
+      addNode(lTop.id, twEnd, 2, false);
+    }
+    cloudCenters.push({
+      center: topPos.clone().add(new THREE.Vector3(0, R * 0.06, 0)),
+      pivot: topPos.clone().add(new THREE.Vector3(0, -0.25, 0)),
+      radX: R * (0.44 + rand() * 0.12),
+      radY: R * (isUpright ? 0.40 : 0.34),
+      keepRank: 0.12 + rand() * 0.20,
+      detail: isFar ? 1 : 2,
+    });
+  }
 
-  // Inner warm shadow cushion
+  // 4. Inner warm shadow-core cushions uniting the center of the crown
   cloudCenters.push({
-    center: new THREE.Vector3(0, crownBase + crownSpan * 0.50, 0),
-    pivot: new THREE.Vector3(0, crownBase + crownSpan * 0.45, 0),
-    radX: R * 0.44,
-    radY: R * 0.32,
-    keepRank: 0.08,
+    center: new THREE.Vector3(0, crownBase + crownSpan * 0.48, 0),
+    pivot: new THREE.Vector3(0, crownBase + crownSpan * 0.42, 0),
+    radX: R * 0.52,
+    radY: R * 0.38,
+    keepRank: 0.06,
     innerCore: true,
+    detail: isFar ? 1 : 2,
   });
 
-  // Pipe-model taper
-  const TIP_AREA = 0.032 * 0.032;
+  // Pipe-model taper with fine twig tips
+  const TIP_AREA = 0.016 * 0.016;
   for (let i = nodes.length - 1; i >= 0; i--) {
     const nd = nodes[i];
     if (!nd.children.length) nd.area = TIP_AREA;
     else {
       let s = 0;
       for (const cid of nd.children) s += nodes[cid].area;
-      nd.area = s * 1.06;
+      nd.area = s * 1.08;
     }
   }
   const rScale = meta.trunkR / Math.max(Math.sqrt(nodes[0].area), 0.03);
@@ -1120,7 +1214,7 @@ function growWildBroadleafVariant(meta, { seed, detail = 'near', habit = 'spread
       const ft = Math.max(0, 1 - Math.max(0, nodes[i].pos.y) / 0.9);
       r *= 1 + ft * ft * 0.48;
     }
-    nodes[i].radius = Math.max(0.025, r);
+    nodes[i].radius = Math.max(0.016, r);
   }
   const woodGeo = buildWoodMeshFromGraph(nodes, isFar);
 
@@ -1132,14 +1226,31 @@ function growWildBroadleafVariant(meta, { seed, detail = 'near', habit = 'spread
       pivot: cl.pivot,
       radX: cl.radX,
       radY: cl.radY,
-      radZ: cl.radX * (0.90 + rand() * 0.20),
+      radZ: cl.radX * (0.86 + rand() * 0.28),
       yaw: rand() * Math.PI * 2,
-      pitch: (rand() - 0.5) * 0.22,
-      hollowBase: cl.innerCore ? 0.68 : 0.26,
+      pitch: (rand() - 0.5) * 0.34,
+      hollowBase: cl.innerCore ? 0.70 : 0.24,
       maxCrownR: R,
       keepRank: cl.keepRank,
-      detail: 1,
+      detail: cl.detail,
       strokeSeed: ci * 2.3,
+    });
+  }
+  for (let si = 0; si < sprayLobes.length; si++) {
+    const sp = sprayLobes[si];
+    appendBoughLobe(meshData, {
+      origin: sp.origin,
+      dir: sp.dir,
+      len: sp.len,
+      width: sp.width,
+      thick: sp.thick,
+      droop: sp.droop,
+      hollowBase: sp.hollowBase,
+      maxCrownR: R,
+      keepRank: sp.keepRank,
+      segsU: 2,
+      segsRing: 5,
+      strokeSeed: 30.0 + si * 1.7,
     });
   }
 
@@ -1147,10 +1258,10 @@ function growWildBroadleafVariant(meta, { seed, detail = 'near', habit = 'spread
     crownBase,
     crownSpan,
     maxR: R,
-    markScale: 0.44,
-    dispAmp: isFar ? 0.28 : 0.25,
-    horizStretch: 0.58,
-    smoothRadiusFrac: 0.18,
+    markScale: 0.24,
+    dispAmp: isFar ? 0.34 : 0.33,
+    horizStretch: 0.52,
+    smoothRadiusFrac: 0.13,
     rand,
   });
 
@@ -1325,7 +1436,12 @@ function applyCanopyVolumeShader(material, keyTag, { isDepth = false, conifer = 
          } else {
            morphScale = mix(1.0, 1.12, farLod);
          }
-         ${!conifer ? 'morphScale *= mix(1.0, 0.44, uTreeSeason.w);' : ''}
+         ${!conifer ? `
+         // Deciduous winter leaf-drop: shed canopy lobes cleanly to reveal the
+         // multi-order snow-dusted branch & twig skeleton (no floating saucers)
+         float winShed = smoothstep(0.08, 0.88, uTreeSeason.w);
+         morphScale *= (1.0 - winShed);
+         ` : ''}
 
          vec3 relFromPivot = transformed - aSprayPivot;
          if (morphScale < 0.02) {
