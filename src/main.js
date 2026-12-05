@@ -96,7 +96,7 @@ controls.maxDistance = 260;
 controls.maxPolarAngle = Math.PI * 0.56;
 controls.update();
 
-const composer = createComposer(renderer, scene, camera);
+const composer = createComposer(renderer, scene, camera, forestBake);
 
 // ---- Camera viewpoints ----
 function makeViewpoint(tCam, latCam, heightCam, tLook, latLook = 0, heightLook = 0.4) {

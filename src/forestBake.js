@@ -3,11 +3,15 @@ import { terrainHeight, woodlandDensity } from './terrain.js';
 import { streamAt, levelAt, halfWidthAt, streamCurve, inWater, HOME_T } from './streamPath.js';
 
 // ============================================================================
-// Mixed-Media Watercolor Woodland Lattice + Pooled Wash Shadow Baker
+// WILD Authentic Beer-Lambert Watercolor Woodland Baker & GLSL Optical Library
 // (`src/forestBake.js`)
-// Supports both tiered `@madebywild` Watercolor Spruces AND painterly layered
-// Woodland Broadleaves, plus smooth `uWinterMix` (`0..1`) transition into the
-// snowy periwinkle-cobalt watercolor canvas!
+// Provides:
+//   1. Canopy Deep Opacity (`uDeepSunMap`) & Ground Sky/Contact AO (`uGroundBakeMap`)
+//   2. Four-season continuous state (`uSeason = vec4(spring, summer, autumn, winter)`)
+//   3. Shared GLSL Beer-Lambert Subtractive Pigment Optics (`d = -log(rgb)/k`,
+//      `trans = exp(-absb)`), 3D Blotch Seeing (`fg`), Constant-Line-Integral
+//      Brush Marks & Edge Pooling (`wo`/`oh`), Step-5 Flattened Wash Melt &
+//      Coffee-Stain Tide Rings (`Zh`), and Anisotropic Pooled Snow Drift (`nh`).
 // ============================================================================
 
 export const TREE_CELL = 9.2;
@@ -163,8 +167,6 @@ export function getRawTreeSite(gx, gz) {
     return null;
   }
 
-  // Prominent mix of @madebywild tiered watercolor spruces (~52%) + soft
-  // painterly broadleaf beeches, golden ginkgos, and warm sienna maples (~48%)!
   const warmWave = 0.5 + 0.5 * Math.sin(x * 0.028 - z * 0.024 + 1.7);
   let species;
   let tier;
@@ -246,8 +248,6 @@ export function getTreeCrownClouds(site) {
   const R = site.crownRadius;
 
   if (site.conifer) {
-    // Tiered conical spruce volume so ground cast shadows have authentic
-    // scalloped spruce silhouette (matching @madebywild's cast snow shadow!)
     const TIERS = 5;
     for (let k = 0; k < TIERS; k++) {
       const frac = k / (TIERS - 1);
@@ -275,7 +275,7 @@ export function getTreeCrownClouds(site) {
 }
 
 // ============================================================================
-// Shared Watercolor Glaze, Wet-Edge Shadow & Paper Aerial Wash GLSL
+// Shared WILD Beer-Lambert Optical Density, Wet Wash Melt & Snow Drift GLSL
 // ============================================================================
 export const GLSL_FOREST_BAKE_PARS = /* glsl */ `
   uniform sampler2D uDeepSunMap;
@@ -299,14 +299,86 @@ export const GLSL_FOREST_BAKE_PARS = /* glsl */ `
   uniform float uWinterMix;
   uniform vec4 uSeason;
 
-  // Organic capillary bleed wave so shadow & glaze boundaries look painted on wet paper!
+  // ---- Fast 3D Value Noise & Domain-Warped Stain Field (fg / nh / Zh) ----
+  float wcHash31(vec3 p) {
+    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.x + p.y) * p.z);
+  }
+
+  float wcNoise3(vec3 p) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    vec3 u = f * f * (3.0 - 2.0 * f);
+    float n000 = wcHash31(i);
+    float n100 = wcHash31(i + vec3(1.0, 0.0, 0.0));
+    float n010 = wcHash31(i + vec3(0.0, 1.0, 0.0));
+    float n110 = wcHash31(i + vec3(1.0, 1.0, 0.0));
+    float n001 = wcHash31(i + vec3(0.0, 0.0, 1.0));
+    float n101 = wcHash31(i + vec3(1.0, 0.0, 1.0));
+    float n011 = wcHash31(i + vec3(0.0, 1.0, 1.0));
+    float n111 = wcHash31(i + vec3(1.0, 1.0, 1.0));
+    float nx00 = mix(n000, n100, u.x);
+    float nx10 = mix(n010, n110, u.x);
+    float nx01 = mix(n001, n101, u.x);
+    float nx11 = mix(n011, n111, u.x);
+    float nxy0 = mix(nx00, nx10, u.y);
+    float nxy1 = mix(nx01, nx11, u.y);
+    return mix(nxy0, nxy1, u.z);
+  }
+
+  float wcFbm3(vec3 p) {
+    return 0.55 * wcNoise3(p)
+         + 0.30 * wcNoise3(p * 2.07 + vec3(3.1, 7.4, 1.9))
+         + 0.15 * wcNoise3(p * 4.19 + vec3(8.3, 2.6, 5.7));
+  }
+
+  // WILD fg blotchy watercolor threshold: value(x, blotch, soft)
+  float wcWashValue(float x, float blotch, float uneven, float soft) {
+    float w = 0.02 + 0.40 * soft;
+    return smoothstep(0.5 - w, 0.5 + w, x + blotch * uneven);
+  }
+
+  // WILD Beer-Lambert optical absorption density from sRGB palette color:
+  // d = -log(max(srgb, 0.01)) / inkStrength
+  vec3 wcToAbsorb(vec3 srgbCol, float inkStrength) {
+    return -log(max(srgbCol, vec3(0.01))) / max(inkStrength, 0.05);
+  }
+
+  // WILD oh / A1 hue-preserving dark rolloff -> linear transmittance!
+  // Unpainted regions (absb = 0) resolve to 1.0 so post-process sheetAt
+  // displays 100% pure cold-press cotton paper #f5f3f0!
+  vec3 wcAbsorbToLinear(vec3 absb, float saturation, float darkestLog) {
+    vec3 a = max(absb, vec3(0.0));
+    float grey = -log(max(dot(vec3(0.299, 0.587, 0.114), exp(-a)), 1e-4));
+    a = max(mix(vec3(grey), a, saturation), vec3(0.0));
+    a *= darkestLog * (1.0 - exp(-grey / max(darkestLog, 0.05))) / max(grey, 1e-4);
+    vec3 srgbTrans = exp(-a);
+    return pow(clamp(srgbTrans, 0.0, 1.0), vec3(2.2));
+  }
+
+  // WILD wo + oh procedural constant-line-integral brush dab + edge pooling
+  // Returns vec2(strokeBody, edgePoolBoost)
+  vec2 wcSurfaceBrushMark(vec2 strokeUv, float blotch) {
+    vec2 cell = floor(strokeUv);
+    vec2 f = fract(strokeUv) * 2.0 - 1.0;
+    float jitter = wcHash31(vec3(cell, 4.7)) - 0.5;
+    float q = clamp(abs(f.y + jitter * 0.30) * (1.0 + blotch * 0.28), 0.0, 1.2);
+    float mask = 1.0 - smoothstep(0.86, 1.0, q);
+    // Constant-line-integral cross section: 1 / (PI * sqrt(max(1 - q^2, 0.04)))
+    float body = mask / (3.14159 * sqrt(max(1.0 - min(q * q, 0.98), 0.05)));
+    body = clamp(body * 0.76, 0.0, 1.28);
+    // Pigment gradient edge pooling (uEdge = 0.96 in WILD oh)
+    float edgeRim = mask * smoothstep(0.64, 0.90, q);
+    return vec2(mix(0.84, 1.08, body), edgeRim * 0.42);
+  }
+
   float wcPaperBleed(vec2 p) {
     return 0.55 * sin(p.x * 0.65 + p.y * 0.48) * cos(p.x * 0.37 - p.y * 0.71)
          + 0.45 * sin(p.x * 1.85 - p.y * 1.42 + 1.7) * cos(p.y * 1.63 + p.x * 1.15);
   }
 
   vec3 sampleForestDeepSun(vec3 worldPos) {
-    // Subtle brushstroke bleed along shadow edges!
     float bleed = wcPaperBleed(worldPos.xz * 1.15) * 0.42;
     vec3 rel = (worldPos + vec3(bleed, 0.0, -bleed * 0.8)) - uSunBakeOrigin;
     float u = dot(rel, uSunBakeRight) / (2.0 * uSunBakeHalfExtent) + 0.5;
@@ -352,33 +424,26 @@ export const GLSL_FOREST_BAKE_PARS = /* glsl */ `
     );
   }
 
-  // Ultra-fast analytical watercolor paper atmospheric glaze (120fps friendly:
-  // zero multi-step raymarch loop, washes distant ridges softly into the warm
-  // cream paper sky so background trees look like pale distant watercolor glazes!)
+  // Analytical Beer-Lambert paper atmospheric dilution: distant ridges thin
+  // their pigment density toward the sky wash so far trees dissolve into pale
+  // wet-on-wet paper glazes!
   vec3 applyForestAirLight(vec3 linearCol, vec3 worldPos, vec2 screenCoord) {
     vec3 toP = worldPos - cameraPosition;
     float dist = length(toP);
     vec3 rayDir = toP / max(dist, 1e-4);
 
-    float farDist = max(0.0, dist - 22.0);
+    float farDist = max(0.0, dist - 24.0);
     float heightAtten = exp(-max(0.0, (worldPos.y + cameraPosition.y) * 0.5) * 0.010);
-    float density = mix(0.0030, 0.0046, uWinterMix) * (0.75 + uAtmoHazeDensity * 65.0);
+    float density = mix(0.0032, 0.0048, uWinterMix) * (0.75 + uAtmoHazeDensity * 65.0);
     float glaze = clamp(1.0 - exp(-farDist * density * heightAtten), 0.0, 0.88);
 
     float cosSun = max(dot(rayDir, uSunBakeDir), 0.0);
     vec3 paperSky = mix(
-      mix(uAtmoSkyMid, uAtmoSkyBottom, 0.58),
-      mix(uAtmoSkyBottom, uAtmoSunColor, 0.25),
-      pow(cosSun, 3.0) * 0.65
+      mix(uAtmoSkyMid, uAtmoSkyBottom, 0.62),
+      mix(uAtmoSkyBottom, uAtmoSunColor, 0.22),
+      pow(cosSun, 3.0) * 0.55
     );
-    float skyBright = clamp(dot(uAtmoSkyBottom, vec3(0.333)) * 1.25, 0.15, 1.0);
-    vec3 springWash = mix(paperSky * 0.98, vec3(1.06, 1.00, 1.00) * skyBright, 0.35);
-    vec3 summerWash = paperSky * 0.96;
-    vec3 autumnWash = mix(paperSky * 0.96, vec3(1.06, 0.96, 0.84) * skyBright, 0.34);
-    vec3 winterWash = mix(paperSky * 0.96, vec3(1.16, 1.13, 1.03), skyBright * 0.88);
-    vec3 targetWash = springWash * uSeason.x + summerWash * uSeason.y + autumnWash * uSeason.z + winterWash * uSeason.w;
-
-    return mix(linearCol, targetWash, glaze);
+    return mix(linearCol, paperSky, glaze);
   }
 `;
 
@@ -438,9 +503,9 @@ export function createForestBake() {
     uGroundBakeHalfExtent: { value: GROUND_HALF_EXTENT },
 
     uAtmoSunColor: { value: new THREE.Color('#fffaf0') },
-    uAtmoSkyTop: { value: new THREE.Color('#e6e4dc') },
-    uAtmoSkyMid: { value: new THREE.Color('#edeae2') },
-    uAtmoSkyBottom: { value: new THREE.Color('#f3f0e8') },
+    uAtmoSkyTop: { value: new THREE.Color('#efede8') },
+    uAtmoSkyMid: { value: new THREE.Color('#f4f2ee') },
+    uAtmoSkyBottom: { value: new THREE.Color('#ffffff') },
     uAtmoHazeDensity: { value: 0.0055 },
     uAtmoShaftStrength: { value: 0.85 },
     uAtmoTime: { value: 0 },
@@ -646,7 +711,7 @@ export function createForestBake() {
       const o = i * 4;
       groundByteData[o] = Math.round(skyAO * 255);
       groundByteData[o + 1] = Math.round(contactAO * 255);
-      groundByteData[o + 2] = Math.round(bounce * 255);
+      groundByteData[o + 2] = Math.round(bounce * 0.55 * 255);
       groundByteData[o + 3] = Math.round(moistBuf[i] * 255);
     }
     groundBakeTex.needsUpdate = true;
@@ -680,7 +745,7 @@ export function createForestBake() {
         sv.divideScalar(sum);
         uniforms.uWinterMix.value = sv.w;
 
-        const targetHaze = sKey === 'spring' ? 0.0052 : sKey === 'winter' ? 0.0055 : sKey === 'autumn' ? 0.0046 : 0.0038;
+        const targetHaze = sKey === 'spring' ? 0.0050 : sKey === 'winter' ? 0.0052 : sKey === 'autumn' ? 0.0045 : 0.0038;
         uniforms.uAtmoHazeDensity.value = THREE.MathUtils.lerp(uniforms.uAtmoHazeDensity.value, targetHaze, k);
       }
 

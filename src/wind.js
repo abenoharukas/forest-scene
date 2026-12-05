@@ -135,19 +135,20 @@ export function applyCanopyWind(material, { strength = 0.12, freq = 1.15 } = {})
  * the camera pitch black. Restore the authored normal on both faces.
  */
 export function keepAuthoredNormals(material) {
-  const prev = material.onBeforeCompile;
-  material.onBeforeCompile = (shader) => {
-    if (prev) prev(shader);
+  const isDefaultCompile = material.onBeforeCompile.toString().includes('shaderobject');
+  const prev = isDefaultCompile ? null : material.onBeforeCompile;
+  const isDefaultKey = material.customProgramCacheKey.toString().includes('onBeforeCompile');
+  const prevKey = isDefaultKey ? null : material.customProgramCacheKey.bind(material);
+
+  material.onBeforeCompile = (shader, renderer) => {
+    if (prev) prev.call(material, shader, renderer);
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <normal_fragment_begin>',
       `#include <normal_fragment_begin>
        normal = normalize( vNormal );`
     );
   };
-  const prevKey = material.customProgramCacheKey
-    ? material.customProgramCacheKey.bind(material)
-    : () => '';
-  material.customProgramCacheKey = () => prevKey() + '-authored-normals';
+  material.customProgramCacheKey = () => `${prevKey ? prevKey() : material.type}-authored-normals`;
   return material;
 }
 

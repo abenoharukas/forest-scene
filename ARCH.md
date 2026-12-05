@@ -1,30 +1,35 @@
 # Architecture & Rendering Pipeline (`forest-scene`)
 
-Procedural 3D four-season mixed-media watercolor woodland & stream canvas built with Three.js (`r169`) and zero external art assets, implementing `@madebywild`'s 7-stage **Mixed Media on Digital Canvas** pipeline across **Spring, Summer, Autumn, and Winter**.
+Procedural 3D four-season mixed-media watercolor woodland & stream canvas built with Three.js (`r169`) and zero external art assets, faithfully implementing the 7-stage **Mixed-Media Digital Watercolor** pipeline from `https://tree.by.wild.builders/` (`@madebywild`) generalized across **Spring, Summer, Autumn, and Winter** and **Day, Golden, and Twilight**.
 
-## 1. Mixed-Media Watercolor & Gouache Brush Assets (`src/textures.js`)
+## 1. Beer-Lambert Subtractive Pigment Optics (`src/forestBake.js`, `src/toon.js`, `src/postprocess.js`)
 
-- **Expressive Brush-Stroke Sprites (`makeWatercolorStrokeTexture`)**: Synthesizes `512×512` sweeping conifer bough fans (`style: 'spruce'`) and rounded mop-brush foliage clusters (`style: 'broadleaf'`) via `drawSingleWatercolorDab`: 3-pass translucent glaze buildup, irregular puddle wobble, dry-brush bristle splits, internal water-bloom spots, wet-edge pigment meniscus darkening, and `14px` radial RGB dilation (`splitAlpha`).
-- **300gsm Cold-Press Cotton Paper Map (`makePaperTexture`)**: Tileable `512×512` linear texture encoding cold-press cotton dimples (`R`), fine directional cellulose tooth (`G` to break graphite pencil lines), and handmade sizing mottling (`B`).
+- **Optical Absorption Density (`wcToAbsorb` & `wcAbsorbToLinear`)**: Colors are authored and mixed as physical optical absorption density `d = -log(max(srgb, 0.01)) / inkStrength` rather than additive RGB. Overlapping strokes and cast shadows add absorption density and resolve via subtractive Beer-Lambert transmittance `color = sheetAt(px) * exp(-absb)` with hue-preserving dark rolloff `absb *= uDarkest * (1.0 - exp(-grey / uDarkest)) / grey`.
+- **Reserve-White Cold-Press Paper (`#f5f3f0`)**: Unpainted sunlit snow and winter sky carry `absb ≈ 0` (`exp(-absb) = 1.0`), revealing 100% crisp 300gsm cold-press cotton paper without ACESFilmic highlight greying.
 
-## 2. `1 BASE MODEL → 2 POINTS → 3 STROKES` Woodland (`src/forestBake.js`, `src/trees.js`)
+## 2. Stage 1: Closed 3D Bough-Clump Volumes, `formNormal` & Rough Perlin Displacement (`src/trees.js`)
 
-- **Deterministic Lattice (`TREE_CELL = 9.2m`)**: Pure coordinate-hashed tree sites (`getRawTreeSite`) populate tiered conical spruces (`spruce`, `tallSpruce`, `sapling`, `farSpruce` ~52%) alongside Pipe-Model broadleaves (`beech`, `ginkgo`, `mapleOrange`, `farBeech`, `farGold` ~48%) with neighbor Crown Shyness.
-- **Scalloped Conifer Tiers & Broadleaf Clouds**:
-  - `growWatercolorSpruceVariant`: 12–15 drooping horizontal bough whorls sweeping nearly to the ground plus upward-flicked spire apex strokes (`~270` bold brush strokes = `~540` tris/tree for `120fps` headroom).
-  - `growWatercolorBroadleafVariant`: Tapered bole & bare inner limbs holding airy sub-crown clouds of sweeping mop-brush dabs (`~230` strokes/tree), gently thinning (`0.72×`) in Winter to reveal snow-dusted limbs.
-- **`5 FLATTENED` Seamless Volume Normals**: Stroke cards encode smooth macro-crown volume normals (`aMacroCrown` & `normal`) instead of flat card normals, eliminating 3D X-intersection seams so overlapping brush marks fuse into continuous 2D painted washes while retaining full 3D parallax.
+- **Zero Billboard Cards on Tree Crowns**:
+  - **Conifer Spruces (`spruce`, `tallSpruce`, `sapling`, `farSpruce`)**: Watertight closed 3D drooping scalloped bough-skirt whorls (`13` near tiers, `8` far tiers) + inner shadow core + hand-sculpted spire leader shoots (`~2,500` opaque tris near, Early-Z friendly with zero `alphaTest` overdraw).
+  - **Four-Season Broadleaves (`beech`, `ginkgo`, `mapleOrange`, `farBeech`, `farGold`)**: Sculptural Pipe-Model trunks & forked limbs crowned with overlapping closed 3D foliage-cloud lobes that smoothly contract (`0.44×`) in Winter to expose snow-dusted branches.
+- **Spatially Smoothed `formNormal` (`aMacroCrown.xyz`)**: 3D spatial-hash normal smoothing (`radius = 0.14..0.18 * bboxDiag`, linear weight `1 - dist / r`) unifies individual bough skirts and cloud lobes into cohesive volumetric watercolor washes (`uForm`).
+- **Rough 2-Octave 3D Gradient Perlin Displacement (`perlin3`)**: Welds coincident seam vertices (`1mm` spatial key) and displaces outward along smooth normals using horizontally stretched (`horizStretch = 0.46..0.58`) 2-octave 3D Perlin noise, then recomputes crisp post-displacement `normal` — producing ragged hand-painted silhouettes from every 3D camera angle.
 
-## 3. Four-Season `4 WET COLOR` Glazes & Light Moods (`src/toon.js`, `src/world.js`, `src/forestBake.js`)
+## 3. Stages 3–5: Dual Surface Strokes, Edge Pooling & `5 Flattened` Wash Melt (`src/toon.js`, `src/world.js`)
 
-- **Continuous Four-Season Vector (`uSeason = vec4(spring, summer, autumn, winter)`)**: Crossed with three light moods (`Day`, `Golden`, `Twilight` with warm *tōrō* stone-lantern point lighting):
-  - **Spring**: Mountain Sakura blush-pink & coral blossoms (`ginkgo` / `maple` roles), tender sprout celadon-chartreuse beeches, misty jade-pine spruces, sakura petals floating on the brook, and fluttering sakura cherry petals in the air.
-  - **Summer**: Plein-air Ghibli sap-green, viridian & emerald crowns, lush wildflowers & blooming waterlilies, deep Prussian-blue/teal pooled cast shadows, and sunlit golden pollen motes.
-  - **Autumn**: Gamboge-gold ginkgos, fiery vermilion/crimson maples, warm amber beeches, smoky slate-indigo spruces, golden-ochre turf, and swirling autumn leaves on air and water.
-  - **Winter**: `@madebywild`'s snowy cold-press cotton paper palette (`#efede5` paper sky & snow banks, `#adc4e2 → #6f90bf → #3e5c94` periwinkle-cobalt spruces, `#7490bc` pooled cobalt snow shadows, snow-capped boulders/bridge/lanterns, and `1,250` falling opaque white gouache snow specks).
-- **3-Band Glaze & Wet-Edge Meniscus Ring**: Shades canopies and terrain into sunlit paper-reserve glazes, mid washes, and cool mineral shadows with a wet-edge pigment darkening ring warped by `wcPaperBleed`.
+- **Four-Season 4-Tier Density Palettes (`Light`, `Shade`, `Deep`, `Cast`)**:
+  - **Spring**: Mountain Sakura blush-carmine & coral blossoms, sprout celadon-chartreuse beeches, misty jade-pine spruces, and floating/falling sakura petals.
+  - **Summer**: Sunlit viridian & sap-green canopies glazing into cool Prussian-blue hollows and cobalt-teal cast meadow shadows.
+  - **Autumn**: Gamboge-gold ginkgos, vermilion/quinacridone-crimson maples, burnt-amber beeches, and smoky slate-indigo spruces.
+  - **Winter**: Exact `@madebywild` palette — `#f5f3f0` paper, `#b9c8e6 / #7d9cd6 / #3d5ea4 / #7495d6` cobalt-ultramarine spruces & anisotropic `drift + fray` snow-drift shadow washes with darker meniscus drying rims (`snowRim`), shifting in Twilight to `#3e4b6d / #2b3760` night washes lit by warm *tōrō* stone lanterns.
+- **Constant-Line-Integral Brush Marks & Edge Pooling (`wcSurfaceBrushMark`)**: Evaluates `1 / (PI * sqrt(max(1 - q^2, 0.05)))` flat brush profiles in dual lit/shaded states with outer pigment-gradient pooling and highlight thinning.
+- **Stage 5 (`5 Flattened` Wash Melt & Coffee-Stain Tide Rings)**: Melts crisp displaced bough detail (`70%`) toward macro `formNormal` density boosted around crown-mean density, quantized into soft posterized wash shapes (`meltShapes = 0.34`), and modulated by 3D domain-warped stains plus sharp `exp(-pow((stain - 0.50) / 0.042, 2.0))` coffee-stain tide rings.
 
-## 4. `6 OUTLINE` + `7 PAPER OVERLAY` & GPU Efficiency (`src/postprocess.js`, `src/stream.js`, `src/streaming.js`)
+## 4. Stages 6 & 7: Outline, LIC Brush Overlay & Brook Refraction (`src/textures.js`, `src/postprocess.js`, `src/stream.js`)
 
-- **`WatercolorPaperPass` (`src/postprocess.js`)**: Runs after `4× MSAA` `HalfFloatType` rendering, half-res `UnrealBloomPass`, and `OutputPass` to apply `~0.55px` capillary fiber bleed, wobbly hand-tremor `2B` graphite pencil contours (`#544d45`) broken by paper tooth (`paper.g`), cold-press valley pigment granulation (`paper.r`), and warm cotton-paper reserve highlights.
-- **Layer-Isolated Brook Refraction (`REFRACT_LAYER = 1`)**: `stream.captureRefraction` frustum-checks the water ribbon and renders only wet riverbed ground tiles, boulders, and submerged cobbles (`98.2%` mesh reduction vs. full-scene redraw), paired with nearest-first negative `renderOrder` (`-92 .. -1`) for hardware Early-Z.
+- **4-Channel Worley Cold-Press Paper (`makePaperTexture`)**: Seamless `512×512` RGBA texture encoding cotton `fibre` (`R`), dual-scale Worley + FBM `height` (`G`), top-left raking relief `shade` (`B`, `L = normalize(-0.55, 0.60, 0.60)`), and capillary `absorb` (`A`).
+- **`WildDigitalCanvasPass` (`src/postprocess.js`)**:
+  1. **Half-Res Structure Tensor & Simplified Contour Pre-Pass (`WildStructureShader`)**: Computes multi-channel Sobel structure tensor `[Jxx, Jyy, Jxy]` and morphologically closed ink-density field (`simplifiedB`).
+  2. **Stage 7 (`7 Brush Overlay`)**: Extracts coherent isophote tangent flow from the smoothed structure tensor, walks a bidirectional LIC multi-scale dab lattice (`24px` + `13px`) with 5-tap Vogel-spiral color integration, and blends via edge-preserving color similarity `exp(-dot(apart, apart) * 18.0)`.
+  3. **Stage 6 (`6 Outline`)**: Applies ridged-noise + paper-tooth thin silhouette breathing gaps (`thinTooth`) along outer crown edges and 2-octave hand-tremor `2B` graphite underdrawing (`#55585e`) catching cold-press bump tops (`paper.g`) + valley granulation (`0.5 - paper.g`).
+- **Layer-Isolated Brook Refraction (`REFRACT_LAYER = 1`)**: `stream.captureRefraction` frustum-checks the water ribbon and renders only wet riverbed tiles, boulders, and submerged cobbles (`98.2%` mesh reduction).
