@@ -1041,8 +1041,9 @@ function buildWaterRibbon(uniforms, hasForestBake) {
 
           float foamAlpha = clamp(silkyThreads + cascadeFroth * 0.72 + plungeFroth * 0.42 + shoreWisps, 0.0, 0.80);
 
-          vec3 foamShade = vec3(0.52, 0.59, 0.58);
-          vec3 foamSun   = vec3(0.96, 0.97, 0.95);
+          float foamSkyLum = clamp(dot(uSkyColor, vec3(0.2126, 0.7152, 0.0722)) * 1.55 + 0.16, 0.22, 1.0);
+          vec3 foamShade = vec3(0.42, 0.50, 0.56) * foamSkyLum;
+          vec3 foamSun   = vec3(0.94, 0.96, 0.95) * mix(0.45, 1.0, foamSkyLum);
           vec3 foamCol   = mix(foamShade, foamSun, clamp(shadow * (0.78 + 0.22 * streak2) + 0.12 * streak1, 0.0, 1.0));
 
           vec3 H = normalize(uSunDir + V);

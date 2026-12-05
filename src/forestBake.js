@@ -424,24 +424,28 @@ export const GLSL_FOREST_BAKE_PARS = /* glsl */ `
     );
   }
 
-  // Analytical Beer-Lambert paper atmospheric dilution: distant ridges thin
-  // their pigment density toward the sky wash so far trees dissolve into pale
-  // wet-on-wet paper glazes!
+  // Clear foreground & midground (0-75m), gentle colorful aerial glaze on far
+  // mountain ridges (NEVER milky white fog over the woodland valley!)
   vec3 applyForestAirLight(vec3 linearCol, vec3 worldPos, vec2 screenCoord) {
     vec3 toP = worldPos - cameraPosition;
     float dist = length(toP);
     vec3 rayDir = toP / max(dist, 1e-4);
 
-    float farDist = max(0.0, dist - 24.0);
-    float heightAtten = exp(-max(0.0, (worldPos.y + cameraPosition.y) * 0.5) * 0.010);
-    float density = mix(0.0032, 0.0048, uWinterMix) * (0.75 + uAtmoHazeDensity * 65.0);
-    float glaze = clamp(1.0 - exp(-farDist * density * heightAtten), 0.0, 0.88);
+    float farDist = max(0.0, dist - mix(72.0, 38.0, uWinterMix));
+    float heightAtten = exp(-max(0.0, (worldPos.y + cameraPosition.y) * 0.5) * 0.012);
+    float density = mix(0.0018, 0.0040, uWinterMix) * (0.70 + uAtmoHazeDensity * 55.0);
+    float glaze = clamp(1.0 - exp(-farDist * density * heightAtten), 0.0, mix(0.68, 0.86, uWinterMix));
 
     float cosSun = max(dot(rayDir, uSunBakeDir), 0.0);
+    // In Spring/Summer/Autumn, fade distant ridges toward rich cerulean/indigo sky mid-top
+    // rather than pale horizon white; in Winter, fade softly into snow-paper sky!
+    vec3 richSky = mix(uAtmoSkyTop, uAtmoSkyMid, 0.58);
+    vec3 winterSky = mix(uAtmoSkyMid, uAtmoSkyBottom, 0.65);
+    vec3 baseHaze = mix(richSky, winterSky, uWinterMix);
     vec3 paperSky = mix(
-      mix(uAtmoSkyMid, uAtmoSkyBottom, 0.62),
-      mix(uAtmoSkyBottom, uAtmoSunColor, 0.22),
-      pow(cosSun, 3.0) * 0.55
+      baseHaze,
+      mix(uAtmoSkyBottom, uAtmoSunColor, 0.25),
+      pow(cosSun, 4.0) * 0.38
     );
     return mix(linearCol, paperSky, glaze);
   }
