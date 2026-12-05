@@ -225,21 +225,22 @@ function patch(mat, p) {
         float gSoft = max(dot(dSoft, vec3(0.3333)), 1e-4);
         float gMean = max(dot(mix(dLight, dShade, 0.55) + dDeep * 0.18, vec3(0.3333)), 0.07);
 
-        // Contrast around tree mean (meltContrast = 0.56)
-        float vMelt = gMean + (gSoft - gMean) * (1.0 + 2.0 * 0.56);
+        // Contrast around tree mean (meltContrast = 0.42)
+        float vMelt = gMean + (gSoft - gMean) * (1.0 + 2.0 * 0.42);
 
-        // Soft posterized watercolor wash steps (meltShapes = 0.34)
-        float stepUnit = max(gMean * 0.52, 0.055);
-        float fShape   = vMelt / stepUnit + (shapeEdge - 0.5) * 1.45;
-        float quantV   = (floor(fShape) + smoothstep(0.41, 0.59, fract(fShape))) * stepUnit;
-        vMelt = mix(vMelt, quantV, 0.34);
+        // Soft posterized watercolor wash steps (meltShapes = 0.28)
+        float stepUnit = max(gMean * 0.54, 0.065);
+        float fShape   = vMelt / stepUnit + (shapeEdge - 0.5) * 1.15;
+        float quantV   = (floor(fShape) + smoothstep(0.40, 0.60, fract(fShape))) * stepUnit;
+        vMelt = mix(vMelt, quantV, 0.28);
 
-        // Organic stain blotches + sharp coffee-stain tide rim (meltStains = 0.62)
-        float tideRim = exp(-pow((stain - 0.50) / 0.042, 2.0));
-        vMelt *= max(1.0 + 0.62 * ((0.50 - stain) * 1.18 + tideRim * 0.55), 0.22);
+        // Subtle watercolor pooling & coffee-stain tide rim (clamped >= 0.88 so it NEVER bleaches white spots!)
+        float tideRim = exp(-pow((stain - 0.50) / 0.045, 2.0));
+        float stainMod = clamp(1.0 + (0.50 - stain) * 0.24 + tideRim * 0.26, 0.88, 1.30);
+        vMelt *= stainMod;
 
-        // Blend crisp bough strokes into melted flat wet-wash shapes (meltAmount = 0.70)
-        vec3 absb = max(mix(dCrisp, dSoft * (max(vMelt, 0.0) / gSoft), 0.70), vec3(0.0));
+        // Blend crisp bough strokes into melted flat wet-wash shapes (meltAmount = 0.68)
+        vec3 absb = max(mix(dCrisp, dSoft * (max(vMelt, 0.0) / gSoft), 0.68), vec3(0.0));
 
         vec3 canopyLin = wcAbsorbToLinear(absb, 0.98, darkestLog);
         // Warm Toro stone-lantern glow on nearby boughs at Twilight

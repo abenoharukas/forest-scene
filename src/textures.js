@@ -142,8 +142,8 @@ export function makePaperTexture() {
   const fibreBuf = new Float32Array(S * S);
   const absorbBuf = new Float32Array(S * S);
 
-  const CELLS_1 = 26;
-  const CELLS_2 = 60;
+  const CELLS_1 = 84;
+  const CELLS_2 = 168;
 
   for (let y = 0; y < S; y++) {
     const v = (y + 0.5) / S;
@@ -151,18 +151,19 @@ export function makePaperTexture() {
       const u = (x + 0.5) / S;
       const idx = y * S + x;
 
-      // Exact WILD `Kc` cold-press height formula:
-      // b1 = 1 - worley(uv, uCells), b2 = 1 - worley(uv + 0.37, floor(uCells*2.3 + 0.5))
+      // Fine tactile cold-press cotton grain (~2-3px scale, zero coarse circular spots!)
       const b1 = 1.0 - tileWorley(u, v, CELLS_1, 19);
       const b2 = 1.0 - tileWorley((u + 0.37) % 1.0, (v + 0.37) % 1.0, CELLS_2, 73);
-      const fHi = tileFbm(u, v, CELLS_1 * 3, 109);
-      const fLo = tileFbm(u, v, 6, 151);
+      const fHi = tileFbm(u, v, 96, 109);
+      const fMid = tileFbm(u, v, 32, 137);
+      const fLo = tileFbm(u, v, 8, 151);
 
       const h = Math.max(0, Math.min(1,
-        b1 * b1 * 0.55 +
-        b2 * b2 * 0.25 +
-        fHi * 0.25 +
-        (fLo - 0.5) * 0.25
+        b1 * b1 * 0.28 +
+        b2 * b2 * 0.22 +
+        fHi * 0.28 +
+        fMid * 0.16 +
+        (fLo - 0.5) * 0.12 + 0.06
       ));
       heightBuf[idx] = h;
 

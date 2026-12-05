@@ -3,134 +3,11 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLSL_FOREST_BAKE_PARS } from './forestBake.js';
 
 // ============================================================================
-// Four-Season Gouache Particle Field & 155-Feather Woodland Birds
-// (`src/particles.js`)
-//   - Spring (`uSeason.x`): Fluttering blush-pink & ivory Sakura cherry petals!
-//   - Summer (`uSeason.y`): Sunlit golden pollen / dapple motes in air shafts!
-//   - Autumn (`uSeason.z`): Swirling gamboge-gold & vermilion-sienna leaves!
-//   - Winter (`uSeason.w`): Crisp white opaque gouache snow specks (`@madebywild`)!
+// Articulated 155-Feather Woodland / Snowy Owls (`src/particles.js`)
+// Clean canvas — zero floating white dust/pollen speck dots cluttering the view!
 // ============================================================================
 
 export function createParticles(scene, camera, forestBake = null) {
-  const N = 1250;
-  const pos = new Float32Array(N * 3);
-  const seedPhase = new Float32Array(N);
-  const speckScale = new Float32Array(N);
-  const vel = new Float32Array(N * 3);
-  const box = { x: 54, y: 22, z: 54, cx: camera.position.x, cy: 3.5, cz: camera.position.z };
-
-  for (let i = 0; i < N; i++) {
-    pos[i * 3] = box.cx + (Math.random() - 0.5) * box.x;
-    pos[i * 3 + 1] = box.cy + Math.random() * box.y;
-    pos[i * 3 + 2] = box.cz + (Math.random() - 0.5) * box.z;
-    vel[i * 3] = (Math.random() - 0.5) * 0.30;
-    vel[i * 3 + 1] = (Math.random() - 0.5) * 0.12 + 0.04;
-    vel[i * 3 + 2] = (Math.random() - 0.5) * 0.30;
-    seedPhase[i] = Math.random() * Math.PI * 2;
-    speckScale[i] = 0.48 + Math.pow(Math.random(), 2.1) * 1.45;
-  }
-
-  const dustGeo = new THREE.BufferGeometry();
-  dustGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  dustGeo.setAttribute('aMotePhase', new THREE.BufferAttribute(seedPhase, 1));
-  dustGeo.setAttribute('aSpeckScale', new THREE.BufferAttribute(speckScale, 1));
-
-  const dustUniforms = {
-    uMoteTime: { value: 0 },
-    uDotMap: { value: gouacheSpeckTexture() },
-    ...(forestBake ? forestBake.uniforms : {}),
-  };
-
-  const dustMat = new THREE.ShaderMaterial({
-    uniforms: dustUniforms,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.NormalBlending,
-    vertexShader: /* glsl */ `
-      attribute float aMotePhase;
-      attribute float aSpeckScale;
-      uniform float uMoteTime;
-      varying float vTwinkle;
-      varying float vSunLit;
-      varying float vPhase;
-      varying vec4 vSeason;
-      ${forestBake ? GLSL_FOREST_BAKE_PARS : ''}
-
-      void main() {
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vec4 mvPosition = viewMatrix * wp;
-        float dist = max(1.0, -mvPosition.z);
-
-        ${forestBake ? 'vec4 sW = uSeason;' : 'vec4 sW = vec4(0.0, 0.0, 0.0, 1.0);'}
-        vSeason = sW;
-        vPhase = aMotePhase;
-
-        float shimmer = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(uMoteTime * 2.1 + aMotePhase * 3.0), 1.6);
-        float solidFade = 0.86 + 0.14 * sin(uMoteTime * 1.8 + aMotePhase * 2.0);
-        vTwinkle = mix(shimmer, solidFade, clamp(sW.x + sW.z + sW.w, 0.0, 1.0));
-
-        ${forestBake ? /* glsl */ `
-          vec3 domM = sampleForestDeepSun(wp.xyz);
-          vSunLit = mix(0.20, 1.0, domM.x);
-        ` : 'vSunLit = 0.85;'}
-
-        float maxRange = 42.0 * sW.y + 54.0 * (sW.x + sW.z) + 56.0 * sW.w;
-        float nearFade = smoothstep(1.2, 4.2, dist) * (1.0 - smoothstep(maxRange * 0.68, maxRange, dist));
-        vTwinkle *= nearFade;
-
-        float basePx = (142.0 * sW.x + 76.0 * sW.y + 154.0 * sW.z + 128.0 * sW.w) * aSpeckScale;
-        float maxPx = 13.0 * sW.x + 7.5 * sW.y + 14.0 * sW.z + 12.5 * sW.w;
-        gl_PointSize = clamp(basePx / dist, 1.8, maxPx);
-        gl_Position = projectionMatrix * mvPosition;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform sampler2D uDotMap;
-      uniform float uMoteTime;
-      varying float vTwinkle;
-      varying float vSunLit;
-      varying float vPhase;
-      varying vec4 vSeason;
-
-      void main() {
-        vec4 tex = texture2D(uDotMap, gl_PointCoord);
-
-        // Tumbling petal / leaf silhouette for Spring Sakura & Autumn Leaves
-        vec2 p = (gl_PointCoord - 0.5) * 2.0;
-        float ang = uMoteTime * 1.5 + vPhase * 2.3;
-        float ca = cos(ang), sa = sin(ang);
-        vec2 pr = vec2(p.x * ca - p.y * sa, p.x * sa + p.y * ca);
-        float tilt = 0.55 + 0.45 * abs(sin(uMoteTime * 2.2 + vPhase));
-        float ovalR = length(vec2(pr.x, pr.y / max(0.32, tilt)) * vec2(0.95, 1.38));
-        float petalMask = 1.0 - smoothstep(0.52, 0.92, ovalR);
-
-        float sprAlpha = petalMask * vTwinkle * 0.88 * (0.65 + 0.35 * vSunLit);
-        float sumAlpha = tex.a * vTwinkle * vSunLit * 0.46;
-        float autAlpha = petalMask * vTwinkle * 0.90 * (0.60 + 0.40 * vSunLit);
-        float winAlpha = smoothstep(0.18, 0.62, tex.a) * vTwinkle * 0.94;
-
-        float a = sprAlpha * vSeason.x + sumAlpha * vSeason.y + autAlpha * vSeason.z + winAlpha * vSeason.w;
-        if (a < 0.008) discard;
-
-        float toneVar = 0.5 + 0.5 * sin(vPhase * 5.1);
-        // ACES-calibrated luminous gouache pigments
-        vec3 sprCol = mix(vec3(1.24, 0.86, 0.92), vec3(1.14, 0.56, 0.70), toneVar);
-        vec3 sumCol = vec3(1.16, 1.04, 0.72);
-        vec3 autCol = mix(vec3(1.18, 0.70, 0.14), vec3(0.98, 0.25, 0.10), toneVar);
-        vec3 winCol = vec3(1.24, 1.22, 1.16);
-
-        vec3 col = sprCol * vSeason.x + sumCol * vSeason.y + autCol * vSeason.z + winCol * vSeason.w;
-        gl_FragColor = vec4(col, a);
-      }
-    `,
-  });
-
-  const dust = new THREE.Points(dustGeo, dustMat);
-  dust.frustumCulled = false;
-  dust.renderOrder = 6;
-  scene.add(dust);
-
-  // ---- 2. Articulated 155-Feather Woodland / Snowy Owls ----
   const sharedBirdGeo = buildFeatheredBirdGeo();
   const birds = [];
   const BIRD_COUNT = 5;
@@ -166,12 +43,8 @@ export function createParticles(scene, camera, forestBake = null) {
 
   return {
     update(dt, t) {
-      dustUniforms.uMoteTime.value = t;
       const camX = camera.position.x;
       const camZ = camera.position.z;
-      box.cx = camX;
-      box.cz = camZ;
-      box.cy = Math.max(1.5, camera.position.y - 9.0);
 
       if (Math.hypot(birds[0].userData.cx - camX, birds[0].userData.cz - camZ + 20) > BIRD_REHOME_DIST) {
         birds.forEach((b, idx) => {
@@ -179,37 +52,6 @@ export function createParticles(scene, camera, forestBake = null) {
           b.userData.cz = camZ + (idx === 0 ? -28 : -14);
         });
       }
-
-      const sW = forestBake ? forestBake.uniforms.uSeason.value : { x: 0, y: 0, z: 0, w: 1 };
-      const arr = dustGeo.attributes.position.array;
-      for (let i = 0; i < N; i++) {
-        const sc = speckScale[i];
-        const vySpr = -0.82 - sc * 0.35;
-        const vySum = vel[i * 3 + 1];
-        const vyAut = -1.25 - sc * 0.52;
-        const vyWin = -1.85 - sc * 0.85;
-        const vy = vySpr * sW.x + vySum * sW.y + vyAut * sW.z + vyWin * sW.w;
-
-        const windX = 0.55 * sW.x + 0.0 * sW.y + 0.92 * sW.z + 0.42 * sW.w;
-        const swirl = 0.026 * sW.x + 0.008 * sW.y + 0.032 * sW.z + 0.022 * sW.w;
-
-        arr[i * 3] += (vel[i * 3] + windX) * dt + Math.sin(t * 1.1 + i) * swirl;
-        arr[i * 3 + 1] += vy * dt;
-        arr[i * 3 + 2] += vel[i * 3 + 2] * dt + Math.cos(t * 0.9 + i) * swirl;
-
-        if (arr[i * 3 + 1] > box.cy + box.y) {
-          arr[i * 3 + 1] = box.cy;
-          arr[i * 3] = box.cx + (Math.random() - 0.5) * box.x;
-          arr[i * 3 + 2] = box.cz + (Math.random() - 0.5) * box.z;
-        } else if (arr[i * 3 + 1] < box.cy - 1.5) {
-          arr[i * 3 + 1] = box.cy + box.y;
-          arr[i * 3] = box.cx + (Math.random() - 0.5) * box.x;
-          arr[i * 3 + 2] = box.cz + (Math.random() - 0.5) * box.z;
-        }
-        if (Math.abs(arr[i * 3] - box.cx) > box.x / 2) arr[i * 3] = box.cx + (Math.random() - 0.5) * box.x;
-        if (Math.abs(arr[i * 3 + 2] - box.cz) > box.z / 2) arr[i * 3 + 2] = box.cz + (Math.random() - 0.5) * box.z;
-      }
-      dustGeo.attributes.position.needsUpdate = true;
 
       for (let i = 0; i < birds.length; i++) {
         const b = birds[i];
@@ -236,20 +78,6 @@ export function createParticles(scene, camera, forestBake = null) {
       }
     },
   };
-}
-
-function gouacheSpeckTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const x = c.getContext('2d');
-  const grad = x.createRadialGradient(32, 32, 0, 32, 32, 30);
-  grad.addColorStop(0, 'rgba(255,255,255,1)');
-  grad.addColorStop(0.55, 'rgba(255,255,255,0.92)');
-  grad.addColorStop(0.82, 'rgba(255,255,255,0.35)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
-  x.fillStyle = grad;
-  x.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(c);
 }
 
 function buildFeatheredBirdGeo() {
@@ -566,15 +394,15 @@ function createFeatheredBirdMaterial(birdUniforms, hasForestBake, idx) {
 
             vec3 litCol = basePlumage * mix(
               vec3(0.32, 0.40, 0.54),
-              uAtmoSunColor * 1.18,
+              uAtmoSunColor * 1.02,
               ndl * sunVis
             );
 
             float backSun = pow(clamp(dot(V, -uSunBakeDir), 0.0, 1.0), 1.8);
-            vec3 goldGlow = mix(vec3(1.15, 0.82, 0.34), vec3(0.75, 0.86, 1.05), uSeason.w)
+            vec3 goldGlow = mix(vec3(0.95, 0.68, 0.28), vec3(0.68, 0.78, 0.96), uSeason.w)
                           * transAmt * (0.35 + 0.65 * bars)
-                          * (0.28 + 0.80 * backSun) * (0.25 + 0.75 * sunVis);
-            litCol += goldGlow * 0.72;
+                          * (0.25 + 0.65 * backSun) * (0.25 + 0.75 * sunVis);
+            litCol += goldGlow * 0.45;
 
             outgoingLight = applyForestAirLight(litCol, vBirdWPos, gl_FragCoord.xy);
           ` : /* glsl */ `
@@ -585,6 +413,6 @@ function createFeatheredBirdMaterial(birdUniforms, hasForestBake, idx) {
       );
   };
 
-  mat.customProgramCacheKey = () => `wc-feathered-owl-v4-${hasForestBake ? 'fb' : '0'}-${idx === 0 ? 'h' : 'f'}`;
+  mat.customProgramCacheKey = () => `wc-feathered-owl-v5-${hasForestBake ? 'fb' : '0'}-${idx === 0 ? 'h' : 'f'}`;
   return mat;
 }

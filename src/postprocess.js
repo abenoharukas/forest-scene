@@ -231,20 +231,20 @@ export const WatercolorPaperShader = {
       vec2 texel = 1.0 / max(uResolution, vec2(1.0));
       vec2 fragPx = gl_FragCoord.xy;
 
-      // 1. Sample 300gsm Cold-Press Cotton Paper (Kc: R=fibre, G=height, B=reliefShade, A=absorb)
-      vec2 paperUv = fragPx / 360.0;
+      // 1. Sample fine 300gsm Cold-Press Cotton Paper (Kc: R=fibre, G=height, B=reliefShade, A=absorb)
+      vec2 paperUv = fragPx / 256.0;
       vec4 paper = texture2D(uPaperMap, paperUv);
-      vec4 paperMacro = texture2D(uPaperMap, paperUv * 0.23 + vec2(0.37, 0.61));
+      vec4 paperMacro = texture2D(uPaperMap, paperUv * 0.25 + vec2(0.37, 0.61));
 
-      // Micro capillary wet-into-paper fiber bleed (~0.5px)
-      vec2 bleedOff = (vec2(paper.g, paper.a) - 0.5) * texel * 0.95;
+      // Micro capillary wet-into-paper fiber bleed (~0.45px)
+      vec2 bleedOff = (vec2(paper.r, paper.a) - 0.5) * texel * 0.85;
       vec2 uvCenter = clamp(vUv + bleedOff, vec2(0.001), vec2(0.999));
 
       vec4 rawHdr = texture2D(tDiffuse, uvCenter);
       vec3 lin = max(rawHdr.rgb, vec3(0.0005));
 
-      // Separate true HDR specular/lantern glints (> 1.12) from Beer-Lambert pigment transmittance
-      vec3 hdrGlint = max(lin - vec3(1.12), vec3(0.0));
+      // Separate true HDR specular/lantern glints (> 1.15) from Beer-Lambert pigment transmittance
+      vec3 hdrGlint = max(lin - vec3(1.15), vec3(0.0));
       hdrGlint = hdrGlint / (vec3(1.0) + hdrGlint);
 
       vec3 pic = pow(min(lin, vec3(1.0)), vec3(0.454545));
@@ -255,99 +255,73 @@ export const WatercolorPaperShader = {
       // ======================================================================
       vec2 flow = sampleBrushFlow(uvCenter, texel);
 
-      vec4 strokeBroad = evalBrushLayer(fragPx, uvCenter, texel, flow, 24.0, paper);
-      vec4 strokeFine  = evalBrushLayer(fragPx + vec2(7.3, 11.1), uvCenter, texel, flow, 13.0, paper);
+      vec4 strokeBroad = evalBrushLayer(fragPx, uvCenter, texel, flow, 22.0, paper);
+      vec4 strokeFine  = evalBrushLayer(fragPx + vec2(7.3, 11.1), uvCenter, texel, flow, 12.0, paper);
 
       // WILD VE edge-preserving color-similarity blend:
-      // w = clamp(stroke.a * exp(-dot(apart, apart) * edges), 0.0, 1.0)
       // Flattens interior shading into overlapping brush marks while keeping
-      // silhouettes, branches, and brook ripples razor-clean!
-      float edgeProtect = 18.0;
+      // silhouettes, branches, and brook ripples razor-clean (zero white halo bleed)!
+      float edgeProtect = 26.0;
       if (strokeBroad.a > 0.005) {
         vec3 apartB = strokeBroad.rgb - pic;
         float wB = clamp(strokeBroad.a * exp(-dot(apartB, apartB) * edgeProtect), 0.0, 1.0);
-        pic = mix(pic, strokeBroad.rgb, wB * 0.52);
+        pic = mix(pic, strokeBroad.rgb, wB * 0.44);
       }
       if (strokeFine.a > 0.005) {
         vec3 apartF = strokeFine.rgb - pic;
         float wF = clamp(strokeFine.a * exp(-dot(apartF, apartF) * edgeProtect), 0.0, 1.0);
-        pic = mix(pic, strokeFine.rgb, wF * 0.44);
+        pic = mix(pic, strokeFine.rgb, wF * 0.36);
       }
 
       // ======================================================================
-      // 3. Stage 6 (6 Outline — Jh Tooth-Broken Thin Rim + Rh Wobbly Pencil)
+      // 3. Stage 6 (6 Outline — Rh Simplified Wobbly 2B Graphite Underdrawing)
       // ======================================================================
-      // 3a. Jh Tooth-Broken Thin Silhouette Paper Rim:
-      // Along outer crown edges against brighter sky/snow (behindCol), ridged
-      // noise + cold-press tooth reveals irregular unpainted paper breathing gaps!
-      vec2 rimStep = texel * 2.4;
-      vec3 cN0 = samplePaperless(uvCenter + vec2(0.0, rimStep.y));
-      vec3 cS0 = samplePaperless(uvCenter - vec2(0.0, rimStep.y));
-      vec3 cE0 = samplePaperless(uvCenter + vec2(rimStep.x, 0.0));
-      vec3 cW0 = samplePaperless(uvCenter - vec2(rimStep.x, 0.0));
-      vec3 behindCol = max(max(cN0, cS0), max(cE0, cW0));
-
-      float lumDiff = dot(behindCol - pic, vec3(0.299, 0.587, 0.114));
-      float r1 = 1.0 - abs(noise2(fragPx * 0.085) * 2.0 - 1.0);
-      float r2 = 1.0 - abs(noise2(fragPx * 0.21 + 7.3) * 2.0 - 1.0);
-      float ridgeSpike = pow(clamp(r1 * 0.70 + r2 * 0.30, 0.0, 1.0), 2.3);
-      float thinTooth = smoothstep(0.10, 0.34, lumDiff)
-                      * ridgeSpike
-                      * smoothstep(0.32, 0.80, paper.g);
-      pic = mix(pic, behindCol, thinTooth * 0.62);
-
-      // 3b. Rh Morphologically Simplified Wobbly 2B Graphite Underdrawing (#55585e)
-      // Advect screen coordinates by 2-octave hand-tremor drift (pencilWobble ~ 1.65px)
       vec2 drift = vec2(
         noise2(fragPx * 0.022 + vec2(1.7, 9.2)) - 0.5,
         noise2(fragPx * 0.022 + vec2(8.4, 3.1)) - 0.5
-      ) * 1.55 + (vec2(paper.g, paper.r) - 0.5) * 0.75;
+      ) * 1.45 + (vec2(paper.g, paper.r) - 0.5) * 0.60;
 
       vec2 pUv = clamp(vUv + drift * texel, vec2(0.002), vec2(0.998));
-      vec2 pStep = texel * 1.35;
+      vec2 pStep = texel * 1.30;
       float bN = texture2D(uAuxMap, clamp(pUv + vec2(0.0,  pStep.y), vec2(0.001), vec2(0.999))).a;
       float bS = texture2D(uAuxMap, clamp(pUv + vec2(0.0, -pStep.y), vec2(0.001), vec2(0.999))).a;
       float bE = texture2D(uAuxMap, clamp(pUv + vec2( pStep.x, 0.0), vec2(0.001), vec2(0.999))).a;
       float bW = texture2D(uAuxMap, clamp(pUv + vec2(-pStep.x, 0.0), vec2(0.001), vec2(0.999))).a;
 
       float gradB = length(vec2(bE - bW, bN - bS));
-      // Hand-pressure modulation (pencilPressure = 0.5) + bump-top paper tooth!
-      float pressure = 0.52 + 0.48 * noise2(fragPx * 0.011 + vec2(4.5, 2.3));
-      float toothCatch = smoothstep(0.26, 0.78, paper.g) * (0.66 + 0.34 * paper.r);
-      float pencilMask = smoothstep(0.075, 0.28, gradB * pressure) * toothCatch * 0.38;
+      float pressure = 0.55 + 0.45 * noise2(fragPx * 0.011 + vec2(4.5, 2.3));
+      float toothCatch = smoothstep(0.28, 0.76, paper.g) * (0.68 + 0.32 * paper.r);
+      float pencilMask = smoothstep(0.085, 0.30, gradB * pressure) * toothCatch * 0.34;
 
       // ======================================================================
       // 4. Cold-Press Sheet (Es sheetAt) & Beer-Lambert Resolve (A1)
       // ======================================================================
-      // Exact WILD #f5f3f0 300gsm cold-press cotton sheet, gently warmed in Golden Hour
       float sunWarm = clamp((uAtmoSunColor.r - uAtmoSunColor.b) * 0.35, 0.0, 0.04);
       vec3 baseSheet = vec3(0.961 + sunWarm * 0.4, 0.953, 0.941 - sunWarm * 0.5);
 
-      // Top-left raking Worley dimple relief (paper.b, uRelief = 0.092) + fibre mottling
-      vec3 pap = baseSheet * (1.0 + (paper.b - 0.5) * 0.092);
-      pap += (paper.r - 0.5) * 0.014 + (paperMacro.a - 0.5) * 0.018;
-
-      // Screen paper bump highlights (paperHighlights = 0.22)
-      float papHi = smoothstep(0.60, 0.96, paper.b) * 0.042;
-      pap = 1.0 - (1.0 - clamp(pap, 0.0, 1.0)) * (1.0 - papHi);
+      // Subtle top-left raking cold-press cotton relief (zero harsh white blisters!)
+      vec3 pap = baseSheet * (1.0 + (paper.b - 0.5) * 0.042);
+      pap += (paper.r - 0.5) * 0.010 + (paperMacro.a - 0.5) * 0.014;
+      pap = clamp(pap, 0.0, 1.0);
 
       // Subtractive 2B graphite pencil absorption (#55585e -> exp(-uPencilAbs * pencilMask))
       vec3 pencilAbsorb = vec3(0.63, 0.60, 0.55);
       pap *= exp(-pencilAbsorb * pencilMask);
 
       // Final Beer-Lambert Pigment-on-Paper Composite (col = pap * exp(-absb)):
-      // Where pic == 1.0 (sunlit snow & paper sky), absb == 0 -> 100% crisp pap!
+      // Valley granulation ONLY gently pools darker in valleys (max(0.5 - paper.g, 0.0))
+      // and NEVER bleaches pale white spots onto bump centers!
       vec3 absb = -log(max(pic, vec3(0.002)));
-      float inkLoad = clamp(dot(absb, vec3(0.3333)) * 1.35, 0.0, 1.0);
-      // Cold-press valley pigment granulation (oh: pigment pools in 0.5 - paper.g valleys!)
-      float valleyGran = (0.5 - paper.g) * 0.54 * inkLoad + (paperMacro.a - 0.5) * 0.08 * inkLoad;
-      absb = max(absb * (1.0 + valleyGran), vec3(0.0));
+      float inkLoad = clamp(dot(absb, vec3(0.3333)) * 1.25, 0.0, 1.0);
+      float valleyPool = max(0.52 - paper.g, 0.0) * 0.24 * inkLoad
+                       + (paperMacro.a - 0.5) * 0.05 * inkLoad;
+      absb = max(absb * (1.0 + valleyPool), vec3(0.0));
 
-      vec3 finalSrgb = pap * exp(-absb) + hdrGlint * 0.82;
+      vec3 finalSrgb = pap * exp(-absb) + hdrGlint * 0.78;
 
       // Subtle studio sheet corner vignette
       vec2 qVig = vUv - 0.5;
-      finalSrgb *= (1.0 - dot(qVig, qVig) * 0.045);
+      finalSrgb *= (1.0 - dot(qVig, qVig) * 0.040);
 
       gl_FragColor = vec4(clamp(finalSrgb, 0.0, 1.0), 1.0);
     }
