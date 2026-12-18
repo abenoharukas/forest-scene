@@ -18,7 +18,7 @@ import { createGarden } from './garden.js';
 import { createComposer } from './postprocess.js';
 import { toonify, toonifyMaterials, setToonForestBake } from './toon.js';
 import { updateWind } from './wind.js';
-import { streamCurve, levelAt, halfWidthAt, HOME_T, LOOK_T, originalT } from './streamPath.js';
+import { streamCurve, levelAt, halfWidthAt, originalT } from './streamPath.js';
 import { installGlobalRandom } from './rng.js';
 
 installGlobalRandom();
@@ -32,73 +32,14 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false;
 renderer.shadowMap.needsUpdate = true;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.10;
+renderer.toneMapping = THREE.NoToneMapping;
+renderer.toneMappingExposure = 1.02;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 1600);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 1600);
 
-const camP = streamCurve.getPointAt(HOME_T);
-const lookP = streamCurve.getPointAt(LOOK_T);
-const LOOK = new THREE.Vector3(lookP.x, levelAt(LOOK_T) + 0.5, lookP.z);
-camera.position.set(camP.x - 5.5, levelAt(HOME_T) + 11.6, camP.z + 23.5);
-camera.lookAt(LOOK);
-
-// Startup Canopy Deep Opacity + Ground Sky/Contact AO + Volumetric Air Light baker
-const forestBake = createForestBake();
-setToonForestBake(forestBake);
-
-const world = createWorld(scene, forestBake);
-
-const RADIUS = {
-  ground: 700,
-  grass: 150,
-  foliage: 220,
-  treesNear: 320,
-  treesFar: 700,
-};
-
-const streaming = createStreaming();
-const ground = createGroundLayer(scene, { radius: RADIUS.ground });
-streaming.register(ground.layer);
-const grass = createGrass(scene, { radius: RADIUS.grass });
-streaming.register(grass.layer);
-
-const trees = createTrees(scene, forestBake);
-streaming.register({ ...trees.layers[0], radius: RADIUS.treesNear });
-streaming.register({ ...trees.layers[1], radius: RADIUS.treesFar, size: 350 });
-
-const foliage = createFoliage(scene);
-streaming.register({ ...foliage.layer, radius: RADIUS.foliage });
-
-const stream = createStream(forestBake);
-scene.add(stream.group);
-
-// Prime initial Deep Opacity & Ground Contact-AO maps now that boulders are placed
-forestBake.update(0.016, camera, world);
-
-const garden = createGarden(scene);
-const particles = createParticles(scene, camera, forestBake);
-
-toonify(scene);
-toonifyMaterials([
-  ground.material, grass.material, ...trees.materials, ...foliage.materials,
-]);
-
-const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true;
-controls.dampingFactor = 0.06;
-controls.target.copy(LOOK);
-controls.minDistance = 2;
-controls.maxDistance = 260;
-controls.maxPolarAngle = Math.PI * 0.56;
-controls.update();
-
-const composer = createComposer(renderer, scene, camera, forestBake);
-
-// ---- Camera viewpoints ----
 function makeViewpoint(tCam, latCam, heightCam, tLook, latLook = 0, heightLook = 0.4) {
   const pc = streamCurve.getPointAt(tCam);
   const tc = streamCurve.getTangentAt(tCam);
@@ -122,34 +63,96 @@ function makeViewpoint(tCam, latCam, heightCam, tLook, latLook = 0, heightLook =
   return { pos, target };
 }
 
+// Default Cozy Country valley composition: looking gently uphill across the misty
+// rocky whitewater cascade, pink lupine drifts on both grassy banks, airy golden
+// broadleaves & tall dark pines on the right ridge, and the red barn on the left knoll!
+const OPENING_VIEW = makeViewpoint(
+  originalT(0.282),
+  3.8,
+  3.8,
+  originalT(0.388),
+  -2.6,
+  2.7
+);
+
+camera.position.copy(OPENING_VIEW.pos);
+camera.lookAt(OPENING_VIEW.target);
+
+const forestBake = createForestBake();
+setToonForestBake(forestBake);
+
+const world = createWorld(scene, forestBake);
+
+const RADIUS = {
+  ground: 700,
+  grass: 190,
+  foliage: 230,
+  treesNear: 330,
+  treesFar: 700,
+};
+
+const streaming = createStreaming();
+const ground = createGroundLayer(scene, { radius: RADIUS.ground });
+streaming.register(ground.layer);
+const grass = createGrass(scene, { radius: RADIUS.grass });
+streaming.register(grass.layer);
+
+const trees = createTrees(scene, forestBake);
+streaming.register({ ...trees.layers[0], radius: RADIUS.treesNear });
+streaming.register({ ...trees.layers[1], radius: RADIUS.treesFar, size: 350 });
+
+const foliage = createFoliage(scene);
+streaming.register({ ...foliage.layer, radius: RADIUS.foliage });
+
+const stream = createStream(forestBake);
+scene.add(stream.group);
+
+forestBake.update(0.016, camera, world);
+
+const garden = createGarden(scene);
+const particles = createParticles(scene, camera, forestBake);
+
+toonify(scene);
+toonifyMaterials([
+  ground.material, grass.material, ...trees.materials, ...foliage.materials,
+]);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.target.copy(OPENING_VIEW.target);
+controls.minDistance = 2;
+controls.maxDistance = 260;
+controls.maxPolarAngle = Math.PI * 0.56;
+controls.update();
+
+const composer = createComposer(renderer, scene, camera, forestBake);
+
 const VIEWPOINTS = {
-  lakeside: {
-    pos: new THREE.Vector3(camP.x - 5.5, levelAt(HOME_T) + 11.6, camP.z + 23.5),
-    target: LOOK.clone(),
-  },
+  lakeside: OPENING_VIEW,
+  cascade: makeViewpoint(
+    originalT(0.312),
+    3.6,
+    3.8,
+    originalT(0.375),
+    -1.2,
+    1.2
+  ),
   bridge: makeViewpoint(
     originalT(0.455),
     -(halfWidthAt(originalT(0.455)) * 0.55),
-    3.6,
+    3.4,
     originalT(0.498),
     0,
-    1.1
-  ),
-  cascade: makeViewpoint(
-    originalT(0.32),
-    4.5,
-    5.8,
-    originalT(0.385),
-    0,
-    0.5
+    1.0
   ),
   canopy: makeViewpoint(
-    originalT(0.39),
-    -18,
-    24,
-    originalT(0.44),
-    0,
-    1.0
+    originalT(0.365),
+    -20,
+    18.5,
+    originalT(0.43),
+    2,
+    1.5
   ),
 };
 

@@ -3,53 +3,59 @@ import { streamCurve, levelAt, halfWidthAt, originalT } from './streamPath.js';
 import { terrainHeight } from './terrain.js';
 import { makeWoodTexture, makeRockTexture } from './textures.js';
 
-// Crafted Japanese Woodland Architecture (`src/garden.js`):
-//   - Arched cedar footbridge with curved structural arch girders, chamfered
-//     woodgrain planks, abutment piers rooted in the banks, and Giboshi finials.
-//   - Carved mossy granite Kasuga/Yukimi Tōrō stone lanterns with curved eaves.
+// ============================================================================
+// Cozy Country Pastoral Architecture (`src/garden.js`)
+//   1. Iconic Rustic Red Gambrel Barn perched on the grassy left hilltop
+//      overlooking the cascade valley (weathered red horizontal clapboards,
+//      dark charcoal-slate gambrel roof, glazed pastoral window & stone plinth).
+//   2. Rustic Split-Rail Wooden Pasture Fences trailing along the hilltop yard.
+//   3. Low-cambered Weathered Timber Country Plank Footbridge across the brook.
+// ============================================================================
 
 export function createGarden(scene) {
   const group = new THREE.Group();
-  const lanternCores = [];
-  const lanternLights = [];
-  const lilyPads = [];
+  const windowPanes = [];
+  const windowLights = [];
 
-  const cedarTex = makeWoodTexture({ base: '#785236', grain: '#492e1b', highlight: '#9d7250' });
-  const darkCedarTex = makeWoodTexture({ base: '#513622', grain: '#2e1c10', highlight: '#6e4c33' });
-  const graniteTex = makeRockTexture();
+  const redClapboardTex = makeWoodTexture({ base: '#6b251f', grain: '#481713', highlight: '#85332b' });
+  const weatheredTimberTex = makeWoodTexture({ base: '#6a533e', grain: '#3f2f21', highlight: '#886d54' });
+  const darkTimberTex = makeWoodTexture({ base: '#382c22', grain: '#1f1711', highlight: '#504032' });
+  const slateRoofTex = makeWoodTexture({ base: '#2c3136', grain: '#1c2024', highlight: '#3e454c' });
+  const stoneTex = makeRockTexture();
 
-  const woodMat = new THREE.MeshStandardMaterial({
-    map: cedarTex,
-    roughness: 0.86,
-    metalness: 0.0,
-  });
-  const darkWoodMat = new THREE.MeshStandardMaterial({
-    map: darkCedarTex,
+  const barnWallMat = new THREE.MeshStandardMaterial({
+    map: redClapboardTex,
     roughness: 0.90,
     metalness: 0.0,
   });
+  const timberMat = new THREE.MeshStandardMaterial({
+    map: weatheredTimberTex,
+    roughness: 0.90,
+    metalness: 0.0,
+  });
+  const darkTimberMat = new THREE.MeshStandardMaterial({
+    map: darkTimberTex,
+    roughness: 0.92,
+    metalness: 0.0,
+  });
+  const roofMat = new THREE.MeshStandardMaterial({
+    map: slateRoofTex,
+    roughness: 0.86,
+    metalness: 0.02,
+    side: THREE.DoubleSide,
+  });
   const stoneMat = new THREE.MeshStandardMaterial({
-    map: graniteTex,
-    color: new THREE.Color('#b6b2a6'),
-    roughness: 0.93,
+    map: stoneTex,
+    color: new THREE.Color('#9ea5a9'),
+    roughness: 0.94,
     metalness: 0.0,
   });
-  const mossStoneMat = new THREE.MeshStandardMaterial({
-    map: graniteTex,
-    color: new THREE.Color('#8e9c7c'),
-    roughness: 0.95,
-    metalness: 0.0,
-  });
-  const bronzeMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color('#3b4238'),
-    roughness: 0.55,
-    metalness: 0.35,
-  });
-  const coreMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color('#fff3d1'),
-    emissive: new THREE.Color('#ffb658'),
-    emissiveIntensity: 0.9,
-    roughness: 0.4,
+  const windowGlassMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#3b4a54'),
+    emissive: new THREE.Color('#ffb562'),
+    emissiveIntensity: 0.08,
+    roughness: 0.35,
+    metalness: 0.1,
     userData: { noToon: true },
   });
 
@@ -62,363 +68,292 @@ export function createGarden(scene) {
     return { p, tx, tz, bx, bz, lvl: levelAt(t), hw: halfWidthAt(t) };
   }
 
-  // ---- 1. Crafted Arched Japanese Cedar Footbridge (Soribashi) ----
+  // ---- 1. Cozy Country Gambrel-Roof Rustic Red Barn on the Grassy Knoll ----
+  {
+    const fBarn = frameAt(originalT(0.462));
+    // Perch prominently on the upper-left grassy hilltop ridge silhouetted against the sky!
+    const lat = -(fBarn.hw + 14.8);
+    const bx = fBarn.p.x + fBarn.bx * lat;
+    const bz = fBarn.p.z + fBarn.bz * lat;
+
+    // Sample footprint corners so stone plinth embeds solidly into the slope
+    const W = 6.6;
+    const D = 8.4;
+    let minY = Infinity, maxY = -Infinity;
+    for (const dx of [-W * 0.45, W * 0.45]) {
+      for (const dz of [-D * 0.45, D * 0.45]) {
+        const th = terrainHeight(bx + dx, bz + dz);
+        if (th < minY) minY = th;
+        if (th > maxY) maxY = th;
+      }
+    }
+    const floorY = maxY - 0.15;
+
+    const barn = new THREE.Group();
+    barn.position.set(bx, floorY, bz);
+    // Face down-valley toward the camera & stream
+    barn.rotation.y = Math.atan2(-fBarn.tx, -fBarn.tz) + 0.22;
+
+    // Stone foundation plinth anchored deep into hillside
+    const plinthH = Math.max(1.2, (floorY - minY) + 0.85);
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(W + 0.3, plinthH, D + 0.3), stoneMat);
+    plinth.position.y = -plinthH * 0.5 + 0.06;
+    plinth.castShadow = true;
+    plinth.receiveShadow = true;
+    barn.add(plinth);
+
+    // Gambrel cross-section profile:
+    // Ground wall (y: 0..2.75, half-width 3.3) -> steep lower gambrel (y: 2.75..5.15, x: 3.3 -> 2.15)
+    // -> upper gambrel ridge (y: 5.15..6.35, x: 2.15 -> 0)
+    const wallH = 2.75;
+    const kneeY = 5.15;
+    const kneeX = 2.15;
+    const peakY = 6.35;
+    const hw = W * 0.5;
+
+    // Main lower box body
+    const mainBody = new THREE.Mesh(new THREE.BoxGeometry(W, wallH, D), barnWallMat);
+    mainBody.position.y = wallH * 0.5;
+    mainBody.castShadow = true;
+    mainBody.receiveShadow = true;
+    barn.add(mainBody);
+
+    // Upper gambrel gable walls (extruded along Z)
+    const gableShape = new THREE.Shape();
+    gableShape.moveTo(-hw, wallH);
+    gableShape.lineTo(-kneeX, kneeY);
+    gableShape.lineTo(0, peakY);
+    gableShape.lineTo(kneeX, kneeY);
+    gableShape.lineTo(hw, wallH);
+    gableShape.closePath();
+
+    const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: D, bevelEnabled: false });
+    gableGeo.translate(0, 0, -D * 0.5);
+    const upperBarn = new THREE.Mesh(gableGeo, barnWallMat);
+    upperBarn.castShadow = true;
+    upperBarn.receiveShadow = true;
+    barn.add(upperBarn);
+
+    // Side lean-to eave bump-out on right side (exact silhouette from Cozy Country barn!)
+    const leanW = 1.15;
+    const leanH = 2.15;
+    const lean = new THREE.Mesh(new THREE.BoxGeometry(leanW, leanH, D * 0.72), barnWallMat);
+    lean.position.set(hw + leanW * 0.42, leanH * 0.5, -0.2);
+    lean.castShadow = true;
+    lean.receiveShadow = true;
+    barn.add(lean);
+
+    const leanRoofLen = Math.hypot(leanW + 0.35, 0.75);
+    const leanRoof = new THREE.Mesh(new THREE.BoxGeometry(leanRoofLen, 0.14, D * 0.78), roofMat);
+    leanRoof.position.set(hw + leanW * 0.45, leanH + 0.32, -0.2);
+    leanRoof.rotation.z = -Math.atan2(0.75, leanW + 0.35);
+    leanRoof.castShadow = true;
+    barn.add(leanRoof);
+
+    // 4-panel Gambrel Slate Roof with generous rustic overhang + dark fascia trim
+    const roofD = D + 0.76;
+    const eaveDrop = 0.24;
+    const eaveOut = 0.42;
+    const roofPanels = [
+      [-hw - eaveOut, wallH - eaveDrop, -kneeX - 0.10, kneeY + 0.08],
+      [-kneeX - 0.10, kneeY + 0.08, 0, peakY + 0.14],
+      [0, peakY + 0.14, kneeX + 0.10, kneeY + 0.08],
+      [kneeX + 0.10, kneeY + 0.08, hw + eaveOut, wallH - eaveDrop],
+    ];
+    for (const [x0, y0, x1, y1] of roofPanels) {
+      const segLen = Math.hypot(x1 - x0, y1 - y0) + 0.08;
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.18, roofD), roofMat);
+      panel.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, 0);
+      panel.rotation.z = Math.atan2(y1 - y0, x1 - x0);
+      panel.castShadow = true;
+      panel.receiveShadow = true;
+      barn.add(panel);
+    }
+
+    // Front gable window & timber door (facing down-valley)
+    const frontZ = D * 0.5 + 0.04;
+    const winFrame = new THREE.Mesh(new THREE.BoxGeometry(2.75, 1.85, 0.14), darkTimberMat);
+    winFrame.position.set(-0.65, 1.38, frontZ);
+    barn.add(winFrame);
+
+    const winPane = new THREE.Mesh(new THREE.BoxGeometry(2.50, 1.62, 0.16), windowGlassMat);
+    winPane.position.set(-0.65, 1.38, frontZ);
+    barn.add(winPane);
+    windowPanes.push(winPane);
+
+    const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.10, 1.68, 0.18), darkTimberMat);
+    mullion.position.set(-0.65, 1.38, frontZ);
+    barn.add(mullion);
+
+    const door = new THREE.Mesh(new THREE.BoxGeometry(1.18, 2.18, 0.14), darkTimberMat);
+    door.position.set(1.85, 1.12, frontZ);
+    barn.add(door);
+
+    const barnLight = new THREE.PointLight('#ffb566', 0.2, 16, 1.8);
+    barnLight.position.set(0, 1.6, frontZ + 0.6);
+    barn.add(barnLight);
+    windowLights.push(barnLight);
+
+    group.add(barn);
+
+    // ---- 2. Rustic Split-Rail Wooden Pasture Fence trailing from the Barn ----
+    const postGeo = new THREE.CylinderGeometry(0.065, 0.075, 1.15, 6);
+    const railGeo = new THREE.BoxGeometry(2.55, 0.09, 0.06);
+    const fenceSpans = 9;
+    let fx = bx + fBarn.bx * 4.2 + fBarn.tx * 2.5;
+    let fz = bz + fBarn.bz * 4.2 + fBarn.tz * 2.5;
+    const stepX = fBarn.bx * 1.45 + fBarn.tx * 1.95;
+    const stepZ = fBarn.bz * 1.45 + fBarn.tz * 1.95;
+    const stepLen = Math.hypot(stepX, stepZ);
+    const fenceYaw = Math.atan2(stepX, stepZ);
+
+    for (let i = 0; i <= fenceSpans; i++) {
+      const px = fx + (stepX / stepLen) * (i * 2.35);
+      const pz = fz + (stepZ / stepLen) * (i * 2.35);
+      const py = terrainHeight(px, pz);
+
+      const post = new THREE.Mesh(postGeo, darkTimberMat);
+      post.position.set(px, py + 0.48, pz);
+      post.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.03;
+      post.castShadow = true;
+      post.receiveShadow = true;
+      group.add(post);
+
+      if (i < fenceSpans) {
+        const nx = fx + (stepX / stepLen) * ((i + 1) * 2.35);
+        const nz = fz + (stepZ / stepLen) * ((i + 1) * 2.35);
+        const ny = terrainHeight(nx, nz);
+        const mx = (px + nx) * 0.5;
+        const mz = (pz + nz) * 0.5;
+        const my = (py + ny) * 0.5;
+        const pitch = -Math.atan2(ny - py, 2.35);
+
+        for (const rh of [0.42, 0.82]) {
+          const rail = new THREE.Mesh(railGeo, timberMat);
+          rail.position.set(mx, my + rh, mz);
+          rail.rotation.order = 'YXZ';
+          rail.rotation.y = fenceYaw + Math.PI * 0.5;
+          rail.rotation.z = -pitch;
+          rail.castShadow = true;
+          group.add(rail);
+        }
+      }
+    }
+  }
+
+  // ---- 3. Rustic Cozy Country Weathered-Timber Plank Footbridge ----
   const bridgeT = originalT(0.495);
   {
     const { p, bx, bz, lvl, hw } = frameAt(bridgeT);
-    const span = (hw + 2.6) * 2;
-    const width = 2.4;
-    const archHeight = 1.62;
+    const halfSpan = hw + 2.8;
+    const span = halfSpan * 2;
+    const width = 2.25;
+    const camberH = 0.66;
+
+    // Anchor both bridge ends flush onto the smooth C2 grassy riverbanks
+    const hNeg = Math.max(lvl + 0.16, terrainHeight(p.x - bx * halfSpan, p.z - bz * halfSpan) + 0.04);
+    const hPos = Math.max(lvl + 0.16, terrainHeight(p.x + bx * halfSpan, p.z + bz * halfSpan) + 0.04);
+    const baseBridgeY = Math.min(hNeg, hPos);
+    const deckYAt = (u) => {
+      const f = u + 0.5;
+      const bankLine = THREE.MathUtils.lerp(hNeg - baseBridgeY, hPos - baseBridgeY, f);
+      return bankLine + Math.cos(u * Math.PI) * camberH;
+    };
+
     const bridge = new THREE.Group();
-    bridge.position.set(p.x, lvl + 0.24, p.z);
+    bridge.position.set(p.x, baseBridgeY, p.z);
     bridge.rotation.y = Math.atan2(bx, bz);
 
-    // Twin curved main structural arch girders beneath deck
+    // Twin rough-hewn timber stringer beams
     for (const side of [-1, 1]) {
-      const gx = side * (width * 0.42);
-      const girderPts = [];
-      for (let s = 0; s <= 16; s++) {
-        const u = s / 16 - 0.5;
-        girderPts.push(new THREE.Vector3(gx, Math.cos(u * Math.PI) * archHeight - 0.14, u * span));
+      const gx = side * (width * 0.38);
+      const pts = [];
+      for (let s = 0; s <= 14; s++) {
+        const u = s / 14 - 0.5;
+        pts.push(new THREE.Vector3(gx, deckYAt(u) - 0.13, u * span));
       }
-      const girderCurve = new THREE.CatmullRomCurve3(girderPts);
-      const girderGeo = new THREE.TubeGeometry(girderCurve, 28, 0.11, 8, false);
-      const girder = new THREE.Mesh(girderGeo, darkWoodMat);
+      const girder = new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 22, 0.105, 6, false),
+        darkTimberMat
+      );
       girder.castShadow = true;
       girder.receiveShadow = true;
       bridge.add(girder);
     }
 
-    // Timber deck planks + transverse crossbeams
-    const planks = 24;
-    const plankGeo = new THREE.BoxGeometry(width, 0.09, (span / planks) * 0.88);
-    const crossGeo = new THREE.BoxGeometry(width * 0.96, 0.11, 0.14);
+    // Irregular rustic timber deck planks
+    const planks = 26;
     for (let i = 0; i < planks; i++) {
       const u = (i + 0.5) / planks - 0.5;
       const zPos = u * span;
-      const yPos = Math.cos(u * Math.PI) * archHeight;
-      const slope = -Math.sin(u * Math.PI) * ((archHeight * Math.PI) / span);
-      const rotX = -Math.atan(slope);
-
-      const plank = new THREE.Mesh(plankGeo, woodMat);
-      plank.position.set(0, yPos, zPos);
-      plank.rotation.x = rotX;
+      const yPos = deckYAt(u);
+      const slope = (deckYAt(u + 0.01) - deckYAt(u - 0.01)) / (0.02 * span);
+      const pW = width * (0.97 + ((i * 37) % 7) * 0.01);
+      const plank = new THREE.Mesh(
+        new THREE.BoxGeometry(pW, 0.085, (span / planks) * 0.84),
+        i % 3 === 0 ? darkTimberMat : timberMat
+      );
+      plank.position.set(((i * 19) % 5 - 2) * 0.015, yPos, zPos);
+      plank.rotation.x = -Math.atan(slope);
+      plank.rotation.y = ((i * 23) % 5 - 2) * 0.008;
       plank.castShadow = true;
       plank.receiveShadow = true;
       bridge.add(plank);
-
-      if (i % 4 === 0) {
-        const beam = new THREE.Mesh(crossGeo, darkWoodMat);
-        beam.position.set(0, yPos - 0.08, zPos);
-        beam.rotation.x = rotX;
-        beam.castShadow = true;
-        bridge.add(beam);
-      }
     }
 
-    // Railing posts with Giboshi bronze cap finials + top & middle rails + bank piers
-    const postGeo = new THREE.CylinderGeometry(0.075, 0.085, 1.06, 8);
-    const capGeo = new THREE.SphereGeometry(0.092, 10, 8);
-    capGeo.scale(1, 1.28, 1);
-    const pierGeo = new THREE.CylinderGeometry(0.11, 0.13, 2.2, 8);
-    const postIndices = [0, 5, 11, 12, 18, 23];
+    // Simple rustic wooden handrail posts & rails
+    const postGeo = new THREE.BoxGeometry(0.11, 0.96, 0.11);
+    const pierGeo = new THREE.CylinderGeometry(0.11, 0.13, 2.4, 7);
+    const postIndices = [0, 6, 12, 19, 25];
 
     for (const side of [-1, 1]) {
-      const xOff = side * (width * 0.5 - 0.13);
-      const topRailPts = [];
-      const midRailPts = [];
-
-      for (let s = 0; s <= 16; s++) {
-        const u = s / 16 - 0.5;
-        const zPos = u * span;
-        const yPos = Math.cos(u * Math.PI) * archHeight;
-        topRailPts.push(new THREE.Vector3(xOff, yPos + 0.96, zPos));
-        midRailPts.push(new THREE.Vector3(xOff, yPos + 0.52, zPos));
+      const xOff = side * (width * 0.5 - 0.11);
+      const railPts = [];
+      for (let s = 0; s <= 14; s++) {
+        const u = s / 14 - 0.5;
+        railPts.push(new THREE.Vector3(xOff, deckYAt(u) + 0.88, u * span));
       }
 
       for (const idx of postIndices) {
         const u = (idx + 0.5) / planks - 0.5;
         const zPos = u * span;
-        const yPos = Math.cos(u * Math.PI) * archHeight;
-
-        const post = new THREE.Mesh(postGeo, darkWoodMat);
-        post.position.set(xOff, yPos + 0.52, zPos);
+        const yPos = deckYAt(u);
+        const post = new THREE.Mesh(postGeo, darkTimberMat);
+        post.position.set(xOff, yPos + 0.46, zPos);
         post.castShadow = true;
-        post.receiveShadow = true;
         bridge.add(post);
 
-        const cap = new THREE.Mesh(capGeo, bronzeMat);
-        cap.position.set(xOff, yPos + 1.09, zPos);
-        cap.castShadow = true;
-        bridge.add(cap);
-
-        // Anchor abutment timber piles firmly into both riverbanks
-        if (idx === 0 || idx === 23) {
-          const pier = new THREE.Mesh(pierGeo, darkWoodMat);
-          pier.position.set(xOff * 0.92, yPos - 1.05, zPos * 0.94);
+        if (idx === 0 || idx === 25 || idx === 12) {
+          const pier = new THREE.Mesh(pierGeo, darkTimberMat);
+          pier.position.set(xOff * 0.88, yPos - 1.18, zPos * 0.95);
           pier.castShadow = true;
-          pier.receiveShadow = true;
           bridge.add(pier);
         }
       }
 
       const topRail = new THREE.Mesh(
-        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(topRailPts), 28, 0.052, 8, false),
-        woodMat
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(railPts), 22, 0.048, 6, false),
+        timberMat
       );
       topRail.castShadow = true;
       bridge.add(topRail);
-
-      const midRail = new THREE.Mesh(
-        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(midRailPts), 28, 0.032, 6, false),
-        darkWoodMat
-      );
-      midRail.castShadow = true;
-      bridge.add(midRail);
     }
 
     group.add(bridge);
-  }
-
-  // ---- 2. Carved Mossy Granite Stone Lanterns (Tōrō) ----
-  const roofProfile = [
-    new THREE.Vector2(0.001, 0.48),
-    new THREE.Vector2(0.14, 0.36),
-    new THREE.Vector2(0.38, 0.16),
-    new THREE.Vector2(0.72, 0.04),
-    new THREE.Vector2(0.70, 0.0),
-    new THREE.Vector2(0.001, 0.0),
-  ];
-  const kasagiGeo = new THREE.LatheGeometry(roofProfile, 6);
-  kasagiGeo.computeVertexNormals();
-
-  function addLantern(x, z, scale = 1.0, addLight = false) {
-    const y = terrainHeight(x, z);
-    const g = new THREE.Group();
-    g.position.set(x, y - 0.04, z);
-    g.scale.setScalar(scale);
-
-    // Embedded mossy stone plinth + lotus pedestal (Kiso & Chūdai)
-    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.50, 0.62, 0.32, 6), mossStoneMat);
-    plinth.position.y = 0.16;
-    plinth.castShadow = true;
-    plinth.receiveShadow = true;
-    g.add(plinth);
-
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 0.14, 8), stoneMat);
-    collar.position.y = 0.38;
-    collar.castShadow = true;
-    g.add(collar);
-
-    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.22, 1.02, 10), stoneMat);
-    pillar.position.y = 0.94;
-    pillar.castShadow = true;
-    pillar.receiveShadow = true;
-    g.add(pillar);
-
-    const chudai = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.26, 0.22, 6), mossStoneMat);
-    chudai.position.y = 1.54;
-    chudai.castShadow = true;
-    g.add(chudai);
-
-    // Warm paper-screen firebox (Hibukuro) with corner stone mullions
-    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.40, 6), coreMat);
-    core.position.y = 1.85;
-    g.add(core);
-    lanternCores.push(core);
-
-    const mullionGeo = new THREE.BoxGeometry(0.055, 0.42, 0.055);
-    for (let k = 0; k < 6; k++) {
-      const a = (k / 6) * Math.PI * 2;
-      const m = new THREE.Mesh(mullionGeo, stoneMat);
-      m.position.set(Math.cos(a) * 0.26, 1.85, Math.sin(a) * 0.26);
-      m.rotation.y = -a;
-      m.castShadow = true;
-      g.add(m);
-    }
-
-    // Curved pagoda eave roof (Kasagi) + Hōju sacred jewel finial
-    const roof = new THREE.Mesh(kasagiGeo, mossStoneMat);
-    roof.position.y = 2.05;
-    roof.castShadow = true;
-    roof.receiveShadow = true;
-    g.add(roof);
-
-    const hoju = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), stoneMat);
-    hoju.scale.set(1, 1.35, 1);
-    hoju.position.y = 2.60;
-    g.add(hoju);
-
-    if (addLight) {
-      const pt = new THREE.PointLight('#ffb866', 0.8, 18, 1.8);
-      pt.position.set(0, 1.85, 0);
-      g.add(pt);
-      lanternLights.push(pt);
-    }
-
-    group.add(g);
-  }
-
-  {
-    const fBridge = frameAt(bridgeT);
-    const off = fBridge.hw + 3.4;
-    addLantern(fBridge.p.x + fBridge.bx * off + fBridge.tx * 2.2, fBridge.p.z + fBridge.bz * off + fBridge.tz * 2.2, 0.95, true);
-    addLantern(fBridge.p.x - fBridge.bx * off - fBridge.tx * 2.2, fBridge.p.z - fBridge.bz * off - fBridge.tz * 2.2, 0.95, true);
-
-    const fLake = frameAt(originalT(0.42));
-    addLantern(fLake.p.x - fLake.bx * (fLake.hw + 3.6), fLake.p.z - fLake.bz * (fLake.hw + 3.6), 1.05, true);
-
-    const fPool = frameAt(originalT(0.365));
-    addLantern(fPool.p.x - fPool.bx * (fPool.hw + 3.2), fPool.p.z - fPool.bz * (fPool.hw + 3.2), 0.9, false);
-  }
-
-  // ---- 3. Natural Mossy Stepping-Stone Garden Path ----
-  {
-    const stoneGeo = new THREE.CylinderGeometry(0.62, 0.72, 0.16, 10);
-    const steps = 16;
-    const stones = new THREE.InstancedMesh(stoneGeo, mossStoneMat, steps);
-    stones.receiveShadow = true;
-    stones.castShadow = true;
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < steps; i++) {
-      const t = THREE.MathUtils.lerp(originalT(0.38), originalT(0.49), i / (steps - 1));
-      const f = frameAt(t);
-      const lat = -(f.hw + 2.8 + Math.sin(i * 0.9) * 0.7);
-      const x = f.p.x + f.bx * lat;
-      const z = f.p.z + f.bz * lat;
-      const y = terrainHeight(x, z);
-      dummy.position.set(x, y + 0.02, z);
-      dummy.rotation.set((Math.random() - 0.5) * 0.06, Math.random() * Math.PI, (Math.random() - 0.5) * 0.06);
-      const s = 0.85 + Math.random() * 0.38;
-      dummy.scale.set(s, 1, s * (0.76 + Math.random() * 0.32));
-      dummy.updateMatrix();
-      stones.setMatrixAt(i, dummy.matrix);
-    }
-    stones.instanceMatrix.needsUpdate = true;
-    group.add(stones);
-  }
-
-  // ---- 4. Crafted Cedar Viewing Bench ----
-  {
-    const f = frameAt(originalT(0.42));
-    const lat = -(f.hw + 4.4);
-    const bx = f.p.x + f.bx * lat;
-    const bz = f.p.z + f.bz * lat;
-    const by = terrainHeight(bx, bz);
-    const bench = new THREE.Group();
-    bench.position.set(bx, by - 0.03, bz);
-    bench.rotation.y = Math.atan2(f.bx, f.bz);
-
-    for (let k = -1; k <= 1; k++) {
-      const slat = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.075, 0.21), woodMat);
-      slat.position.set(0, 0.52, k * 0.24);
-      slat.castShadow = true;
-      slat.receiveShadow = true;
-      bench.add(slat);
-    }
-
-    const back = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.36, 0.075), woodMat);
-    back.position.set(0, 0.88, -0.34);
-    back.rotation.x = -0.15;
-    back.castShadow = true;
-    bench.add(back);
-
-    const legGeo = new THREE.BoxGeometry(0.13, 0.56, 0.62);
-    for (const sx of [-0.96, 0.96]) {
-      const leg = new THREE.Mesh(legGeo, darkWoodMat);
-      leg.position.set(sx, 0.26, 0);
-      leg.castShadow = true;
-      leg.receiveShadow = true;
-      bench.add(leg);
-    }
-    group.add(bench);
-  }
-
-  // ---- 5. Floating Waterlilies & Lotus Blossoms ----
-  {
-    const padGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.022, 16, 1, false, 0, Math.PI * 1.82);
-    const padMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#3a6f3c'),
-      roughness: 0.72,
-    });
-    const lotusMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#f5bccd'),
-      emissive: new THREE.Color('#5c1f32'),
-      emissiveIntensity: 0.10,
-      roughness: 0.5,
-    });
-    const petalGeo = new THREE.ConeGeometry(0.075, 0.22, 6);
-
-    const clusters = [
-      { t: originalT(0.415), lat: -4.8, count: 7 },
-      { t: originalT(0.435), lat: 5.2, count: 6 },
-      { t: originalT(0.16), lat: 2.2, count: 5 },
-      { t: originalT(0.70), lat: -3.5, count: 6 },
-    ];
-
-    for (const cl of clusters) {
-      const f = frameAt(cl.t);
-      for (let i = 0; i < cl.count; i++) {
-        const px = f.p.x + f.bx * cl.lat + (Math.random() - 0.5) * 3.8;
-        const pz = f.p.z + f.bz * cl.lat + (Math.random() - 0.5) * 3.8;
-        const padGroup = new THREE.Group();
-        const baseY = f.lvl + 0.022;
-        padGroup.position.set(px, baseY, pz);
-        padGroup.rotation.y = Math.random() * Math.PI * 2;
-        const sc = 0.75 + Math.random() * 0.62;
-        padGroup.scale.setScalar(sc);
-
-        const pad = new THREE.Mesh(padGeo, padMat);
-        pad.receiveShadow = true;
-        padGroup.add(pad);
-
-        let flower = null;
-        if (i % 2 === 0) {
-          flower = new THREE.Group();
-          flower.position.y = 0.04;
-          for (let p = 0; p < 8; p++) {
-            const ang = (p / 8) * Math.PI * 2;
-            const petal = new THREE.Mesh(petalGeo, lotusMat);
-            petal.position.set(Math.cos(ang) * 0.06, 0.06, Math.sin(ang) * 0.06);
-            petal.rotation.z = -Math.cos(ang) * 0.55;
-            petal.rotation.x = Math.sin(ang) * 0.55;
-            flower.add(petal);
-          }
-          padGroup.add(flower);
-        }
-
-        group.add(padGroup);
-        lilyPads.push({ mesh: padGroup, flower, baseScale: sc, baseY, phase: Math.random() * Math.PI * 2 });
-      }
-    }
   }
 
   scene.add(group);
 
   return {
     group,
-    update(t, lanternGlow = 0.85, season = null) {
-      coreMat.emissiveIntensity = lanternGlow;
-      for (const pt of lanternLights) {
-        pt.intensity = lanternGlow * 0.95;
-      }
-      const sSpr = season ? season.x : 0;
-      const sSum = season ? season.y : 0;
-      const sAut = season ? season.z : 0;
-      const sWin = season ? season.w : 1;
-      const padVisScale = 0.92 * sSpr + 1.0 * sSum + 0.78 * sAut + 0.0 * sWin;
-      const bloomScale = THREE.MathUtils.clamp(sSpr * 0.95 + sSum * 1.0, 0, 1);
-
-      for (const lp of lilyPads) {
-        lp.mesh.visible = padVisScale > 0.04;
-        if (!lp.mesh.visible) continue;
-        lp.mesh.scale.setScalar(lp.baseScale * padVisScale);
-        lp.mesh.position.y = lp.baseY + Math.sin(t * 1.6 + lp.phase) * 0.014;
-        lp.mesh.rotation.z = Math.sin(t * 1.2 + lp.phase) * 0.022;
-        if (lp.flower) {
-          lp.flower.visible = bloomScale > 0.05;
-          if (lp.flower.visible) lp.flower.scale.setScalar(bloomScale);
-        }
+    update(t, lanternGlow = 0.15, season = null) {
+      void t;
+      void season;
+      // Barn windows stay dark reflective slate in daylight, warming softly at twilight!
+      const glow = Math.max(0, (lanternGlow - 0.65) * 0.85);
+      windowGlassMat.emissiveIntensity = glow;
+      for (const pt of windowLights) {
+        pt.intensity = glow * 1.1;
       }
     },
   };

@@ -5,22 +5,18 @@ import {
   STREAM_LENGTH, tOfArc, tSpan, originalT,
 } from './streamPath.js';
 import { terrainHeight } from './terrain.js';
-import { makeRockTexture, makeBedTexture } from './textures.js';
+import { makeRockTexture } from './textures.js';
 import { withSeed } from './rng.js';
 import { REFRACT_LAYER, GLSL_FOREST_BAKE_PARS } from './forestBake.js';
 import { setToonRefractionPass } from './toon.js';
 
 // ============================================================================
-// Crystal Woodland Brook (`src/stream.js`)
-// Upgraded for both visual believability and GPU frame-time efficiency:
-//   1. Layer-Isolated Refraction (`REFRACT_LAYER = 1`): `captureRefraction`
-//      renders ONLY the riverbed terrain + stream boulders + submerged pebbles
-//      (skipping 100% of trees, grass, flowers, bushes, garden, sky, particles)
-//      and skips the pass altogether when the brook is outside camera frustum!
-//   2. High-detail stratified river-granite boulders (`detail = 4`) + mineral
-//      grain texture + Ground Contact AO + Continuous Canopy Deep Opacity.
-//   3. Volumetric Sun Shafts & 700m Aerial Perspective integrated onto water
-//      and boulders without double-fogging refracted underwater pixels.
+// Cozy Country Foamy Mountain Brook & Weathered Limestone Boulders (`src/stream.js`)
+//   1. Cool-neutral weathered limestone / slate-grey boulders, cascade sills,
+//      shoreline cobbles, and grassy hillside rock outcrops (zero brown spheres!).
+//   2. Clear cool mountain-slate brook water (no neon tropical turquoise) with
+//      frothy whitewater rapids and rising cascade spray mist matching Cozy Country.
+//   3. Layer-isolated refraction (`REFRACT_LAYER = 1`) for crisp underwater stones.
 // ============================================================================
 
 const WATER_Y_OFFSET = -0.06;
@@ -30,9 +26,9 @@ const ORIGINAL_LENGTH = 326.409;
 const LENGTH_RATIO = STREAM_LENGTH / ORIGINAL_LENGTH;
 const perLength = (authored) => Math.round(authored * LENGTH_RATIO);
 
-const DEFAULT_SUN_DIR = new THREE.Vector3(60, 88, -120).normalize();
-const DEFAULT_SUN_COL = new THREE.Color('#ffd89c');
-const DEFAULT_SKY_COL = new THREE.Color('#9cc7dc');
+const DEFAULT_SUN_DIR = new THREE.Vector3(68, 106, -74).normalize();
+const DEFAULT_SUN_COL = new THREE.Color('#fff6df');
+const DEFAULT_SKY_COL = new THREE.Color('#8fb8d6');
 
 function loadWaterNormalMap() {
   const loader = new THREE.TextureLoader();
@@ -49,10 +45,10 @@ function plungeInfoAt(t) {
   let bestP = 0;
   for (const d of DROPS) {
     const distBelow = (d.u - 0.30 * DROP_LEN) - u;
-    const span = DROP_LEN * 3.8;
+    const span = DROP_LEN * 4.2;
     if (distBelow >= 0 && distBelow <= span) {
       const p = distBelow / span;
-      const s = (1 - p) * (1 - p * 0.4);
+      const s = (1 - p) * (1 - p * 0.35);
       if (s > bestS) {
         bestS = s;
         bestP = p;
@@ -161,7 +157,7 @@ export function createStream(forestBake = null) {
     group.add(water.mesh);
 
     const rockTex = makeRockTexture();
-    const rockMat = makePainterlyBoulderMaterial(rockTex, uniforms, !!forestBake);
+    const rockMat = makeCozyBoulderMaterial(rockTex, uniforms, !!forestBake);
     const variants = [
       buildSculptedRockGeo(0, 4),
       buildSculptedRockGeo(1, 4),
@@ -202,7 +198,7 @@ export function createStream(forestBake = null) {
       foamRings.push({
         x,
         z,
-        y: waterSurfaceAt(tc) + 0.012,
+        y: waterSurfaceAt(tc) + 0.014,
         r: radius,
         dx: -tan.x / dl,
         dz: -tan.z / dl,
@@ -210,38 +206,33 @@ export function createStream(forestBake = null) {
       });
     };
 
-    const addBoulder = (vIdx, cx, cz, y, s, waterY, { flat = false, checkOverlap = true, overlapK = 0.78 } = {}) => {
-      const horizR = s * 1.05;
+    const addBoulder = (vIdx, cx, cz, y, s, waterY, { flat = false, outcrop = false, checkOverlap = true, overlapK = 0.78 } = {}) => {
+      const horizR = s * (outcrop ? 1.38 : 1.12);
       if (checkOverlap && !canPlaceRock(cx, cz, horizR, overlapK)) return 0;
       placedRocks.push({ x: cx, z: cz, r: horizR });
 
-      const sx = s * (0.92 + Math.random() * 0.34);
-      const baseSy = s * (flat ? 0.34 + Math.random() * 0.20 : 0.48 + Math.random() * 0.28);
-      const sz = s * (0.92 + Math.random() * 0.34);
-      const rx = (Math.random() - 0.5) * 0.14;
+      // Keep authentic low, broad, horizontal-bedded Cozy Country limestone slab proportions
+      // (NEVER vertically stretched into tall cones!)
+      const sx = s * (outcrop ? 1.40 + Math.random() * 0.55 : 1.08 + Math.random() * 0.42);
+      const sy = s * (outcrop ? 0.46 + Math.random() * 0.24 : flat ? 0.34 + Math.random() * 0.16 : 0.45 + Math.random() * 0.20);
+      const sz = s * (outcrop ? 1.12 + Math.random() * 0.45 : 1.04 + Math.random() * 0.38);
+      const rx = (Math.random() - 0.5) * 0.12;
       const ry = Math.random() * Math.PI * 2;
-      const rz = (Math.random() - 0.5) * 0.14;
+      const rz = (Math.random() - 0.5) * 0.12;
 
-      const groundY = minGroundAround(cx, cz, s * 0.85);
-      const topY = y + 0.82 * baseSy;
-      const minBotY = groundY - 0.85;
-      let sy = baseSy;
-      let cy = y;
-      if (y - 0.45 * baseSy > minBotY) {
-        sy = Math.max(baseSy, (topY - minBotY) / 1.27);
-        cy = topY - 0.82 * sy;
-      }
+      const groundY = minGroundAround(cx, cz, s * 0.75);
+      const cy = Math.max(groundY + sy * 0.22, Math.min(y, groundY + sy * 0.85));
 
       dummy.position.set(cx, cy, cz);
       dummy.rotation.set(rx, ry, rz);
       dummy.scale.set(sx, sy, sz);
       dummy.updateMatrix();
 
-      // Natural warm-grey / sandstone river boulders
+      // Exact Cozy Country cool-neutral weathered ash / slate-grey limestone!
       col.setHSL(
-        0.095 + (Math.random() - 0.5) * 0.035,
-        0.06 + Math.random() * 0.08,
-        0.74 + Math.random() * 0.15,
+        0.56 + (Math.random() - 0.5) * 0.05,
+        0.03 + Math.random() * 0.05,
+        0.70 + Math.random() * 0.15,
         THREE.SRGBColorSpace
       );
 
@@ -270,7 +261,7 @@ export function createStream(forestBake = null) {
       const bl = Math.hypot(bx, bz) || 1;
       const wy = waterSurfaceAt(tc);
       const hw = halfWidthAt(tc);
-      for (let off = Math.max(2.0, hw - 2.6); off < hw + 7.4; off += 0.3) {
+      for (let off = Math.max(1.8, hw - 2.2); off < hw + 6.4; off += 0.28) {
         const x = p.x + (bx / bl) * off * side;
         const z = p.z + (bz / bl) * off * side;
         if (terrainHeight(x, z) >= wy - 0.02) {
@@ -283,106 +274,111 @@ export function createStream(forestBake = null) {
     // ---- 1. Hand-placed hero boulders ----
     {
       const hero = [
-        { t: originalT(0.382), lat: 13.5, s: 1.85 },
-        { t: originalT(0.402), lat: -10.8, s: 1.45 },
-        { t: originalT(0.422), lat: 11.8, s: 1.55 },
-        { t: originalT(0.452), lat: -14.2, s: 1.70 },
-        { t: originalT(0.488), lat: 6.2, s: 1.35 },
-        { t: originalT(0.555), lat: -4.2, s: 1.25 },
+        { t: originalT(0.288), lat: 3.8,  s: 1.45 },
+        { t: originalT(0.305), lat: -3.6, s: 1.50 },
+        { t: originalT(0.335), lat: 4.4,  s: 1.55 },
+        { t: originalT(0.376), lat: -8.2, s: 2.25, outcrop: true },
+        { t: originalT(0.402), lat: -6.8, s: 1.40 },
+        { t: originalT(0.422), lat: 7.4,  s: 1.50 },
+        { t: originalT(0.452), lat: -8.6, s: 1.65 },
+        { t: originalT(0.488), lat: 4.6,  s: 1.30 },
+        { t: originalT(0.555), lat: -3.5, s: 1.25 },
       ];
       hero.forEach((hr, i) => {
         const { x, z } = lateral(hr.t, hr.lat);
         const wy = waterSurfaceAt(hr.t);
         const minGround = minGroundAround(x, z, hr.s);
-        const y = Math.max(minGround, wy - 0.48) + hr.s * 0.14;
-        const sy = addBoulder(i % 3, x, z, y, hr.s, wy, { checkOverlap: false });
+        const y = Math.max(minGround, wy - 0.42) + hr.s * 0.14;
+        const sy = addBoulder(i % 3, x, z, y, hr.s, wy, { flat: true, outcrop: !!hr.outcrop, checkOverlap: false });
         if (Math.abs(hr.lat) < halfWidthAt(hr.t) + 0.8 && sy > 0) {
-          addRing(x, z, hr.t, hr.s * 1.45);
+          addRing(x, z, hr.t, hr.s * 1.42);
         }
       });
     }
 
     // ---- 2. Stone sills across cascade lips ----
     {
-      const SILL_JITTER = tSpan(1.15);
+      const SILL_JITTER = tSpan(1.35);
       for (const d of DROPS) {
-        const tLip = tOfArc(d.u + DROP_LEN * 0.35);
+        const tLip = tOfArc(d.u + DROP_LEN * 0.28);
         const hw = halfWidthAt(tLip);
-        const perDrop = Math.max(10, Math.round(hw * 1.6));
+        const perDrop = Math.max(8, Math.round(hw * 1.65));
         const tFoot = tOfArc(d.u + DROP_LEN * 0.82);
         const wy = waterSurfaceAt(tLip);
         for (let k = 0; k < perDrop; k++) {
-          const lat = ((k + 0.5) / perDrop - 0.5) * 2 * (hw * 0.94) + (Math.random() - 0.5) * 1.0;
+          const lat = ((k + 0.5) / perDrop - 0.5) * 2 * (hw * 0.96) + (Math.random() - 0.5) * 0.9;
           const tt = THREE.MathUtils.clamp(tLip + (Math.random() - 0.5) * SILL_JITTER, 0, 1);
           const { x, z } = lateral(tt, lat);
-          const s = 0.78 + Math.random() * 1.05;
+          const s = 0.68 + Math.random() * 0.92;
           const vIdx = (k + ((Math.random() * 3) | 0)) % 3;
-          const sy = addBoulder(vIdx, x, z, wy - 0.34 + s * 0.22, s, wy, { overlapK: 0.62 });
-          if (sy > 0) addRing(x, z, tFoot, s * 1.38);
+          const sy = addBoulder(vIdx, x, z, wy - 0.22 + s * 0.14, s, wy, { flat: true, overlapK: 0.62 });
+          if (sy > 0) addRing(x, z, tFoot, s * 1.35);
         }
       }
     }
 
     // ---- 3. Shoreline boulder & cobble clusters ----
     {
-      const CLUSTERS = perLength(175);
+      const CLUSTERS = perLength(195);
       for (let c = 0; c < CLUSTERS; c++) {
         const tt = Math.random();
         const side = Math.random() < 0.5 ? 1 : -1;
         const shore = findShoreline(tt, side);
         if (!shore) continue;
-        const count = 2 + ((Math.random() * 3) | 0);
+        const count = 2 + ((Math.random() * 4) | 0);
         for (let k = 0; k < count; k++) {
-          const tk = THREE.MathUtils.clamp(tt + tSpan((Math.random() - 0.5) * 4.6), 0, 1);
+          const tk = THREE.MathUtils.clamp(tt + tSpan((Math.random() - 0.5) * 4.8), 0, 1);
           const sh = k === 0 ? shore : findShoreline(tk, side);
           if (!sh) continue;
-          const inOut = (Math.random() - 0.45) * 1.65;
+          const inOut = (Math.random() - 0.45) * 1.75;
           const { x, z } = lateral(tk, (sh.off + inOut) * side);
-          const s = k === 0 ? 0.78 + Math.random() * 1.05 : 0.38 + Math.random() * 0.62;
+          const s = k === 0 ? 0.80 + Math.random() * 1.05 : 0.38 + Math.random() * 0.62;
           const wy = waterSurfaceAt(tk);
           const minG = minGroundAround(x, z, s);
-          const y = Math.max(minG + s * 0.12, wy - 0.50 + s * 0.20);
-          const sy = addBoulder((c + k) % 3, x, z, y, s, wy, { flat: Math.random() < 0.6, overlapK: 0.82 });
+          const y = Math.max(minG + s * 0.10, wy - 0.50 + s * 0.18);
+          const sy = addBoulder((c + k) % 3, x, z, y, s, wy, { flat: Math.random() < 0.72, overlapK: 0.80 });
           if (sy > 0 && inOut < -0.1 && y + sy > wy + 0.04 && y - sy < wy) {
-            addRing(x, z, tk, s * 1.30);
+            addRing(x, z, tk, s * 1.32);
           }
         }
       }
     }
 
-    // ---- 4. Emergent mid-brook stepping stones ----
+    // ---- 4. Emergent mid-brook stepping stones & Cozy Country hillside rock outcrops ----
     {
-      const streamStones = perLength(175);
+      const streamStones = perLength(185);
       for (let i = 0; i < streamStones; i++) {
         const tt = Math.random();
         const hw = halfWidthAt(tt);
         const narrow = narrownessAt(tt);
         const side = Math.random() < 0.5 ? 1 : -1;
-        const uRad = narrow > 0.45 ? Math.random() : 0.35 + 0.65 * Math.random();
-        const lat = side * uRad * Math.max(0.9, hw - 0.7);
+        const uRad = narrow > 0.45 ? Math.random() : 0.32 + 0.68 * Math.random();
+        const lat = side * uRad * Math.max(0.9, hw - 0.6);
         const { x, z } = lateral(tt, lat);
-        const s = 0.58 + Math.random() * 0.92;
+        const s = 0.56 + Math.random() * 0.90;
         const wy = waterSurfaceAt(tt);
         const bedY = terrainHeight(x, z);
-        const emerge = Math.random() < 0.55;
-        const y = emerge ? Math.max(bedY + s * 0.35, wy - s * 0.34) : bedY + s * 0.38;
-        const sy = addBoulder(i % 3, x, z, y, s, wy, { flat: !emerge, overlapK: 0.85 });
+        const emerge = Math.random() < 0.56;
+        const y = emerge ? Math.max(bedY + s * 0.32, wy - s * 0.32) : bedY + s * 0.36;
+        const sy = addBoulder(i % 3, x, z, y, s, wy, { flat: true, overlapK: 0.84 });
         if (sy > 0 && y + sy * 0.85 > wy + 0.03 && y - sy < wy) {
           addRing(x, z, tt, s * 1.35);
         }
       }
 
-      const bankStones = perLength(26);
-      for (let i = 0; i < bankStones; i++) {
+      // Weathered grey limestone outcrops nestled in the grassy slopes (like behind the cows & upper-right hill!)
+      const hillsideOutcrops = perLength(62);
+      for (let i = 0; i < hillsideOutcrops; i++) {
         const tt = Math.random();
         const hw = halfWidthAt(tt);
         const side = Math.random() < 0.5 ? 1 : -1;
-        const lat = (hw + 1.2 + Math.random() * 3.5) * side;
+        const isLargeOutcrop = i % 4 === 0;
+        const lat = (hw + (isLargeOutcrop ? 4.5 + Math.random() * 20.0 : 1.5 + Math.random() * 9.0)) * side;
         const { x, z } = lateral(tt, lat);
-        const s = 0.75 + Math.random() * 1.25;
+        const s = isLargeOutcrop ? 1.55 + Math.random() * 1.35 : 0.72 + Math.random() * 0.95;
         const wy = waterSurfaceAt(tt);
         const minG = minGroundAround(x, z, s);
-        addBoulder(i % 3, x, z, minG + s * 0.16, s, wy, { overlapK: 0.85 });
+        addBoulder(i % 3, x, z, minG + s * 0.14, s, wy, { flat: true, outcrop: isLargeOutcrop, overlapK: 0.82 });
       }
     }
 
@@ -416,15 +412,14 @@ export function createStream(forestBake = null) {
     const wakes = foamRings.length ? buildWakeMesh(foamRings, uniforms) : null;
     if (wakes) group.add(wakes);
 
-    // ---- 7. Waterfall spray mist ----
+    // ---- 7. Cozy Country waterfall & rapid spray mist ----
     const mist = buildStreamMist(uniforms, lateral);
     group.add(mist);
 
-    // ---- 8. Floating golden autumn leaves ----
+    // ---- 8. Floating autumn/spring leaves ----
     const leaves = buildFloatingLeaves(lateral);
     group.add(leaves.mesh);
 
-    // Layer-isolated offscreen refraction target (~96% cheaper than full-scene redraw!)
     const REFRACT_SCALE = 0.65;
     let refractRT = null;
     const bufSize = new THREE.Vector2();
@@ -432,12 +427,9 @@ export function createStream(forestBake = null) {
     const projScreenMat = new THREE.Matrix4();
 
     function captureRefraction(renderer, scene, camera) {
-      // Skip offscreen pass completely when the water ribbon is outside camera frustum
       projScreenMat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       frustum.setFromProjectionMatrix(projScreenMat);
-      if (!frustum.intersectsObject(water.mesh)) {
-        return;
-      }
+      if (!frustum.intersectsObject(water.mesh)) return;
 
       renderer.getDrawingBufferSize(bufSize);
       const bw = Math.max(1, Math.round(bufSize.x));
@@ -458,8 +450,6 @@ export function createStream(forestBake = null) {
       const prevTarget = renderer.getRenderTarget();
       const prevMask = camera.layers.mask;
 
-      // Render ONLY REFRACT_LAYER (ground riverbed + boulders + submerged cobbles)
-      // — 100% of trees, grass, flowers, bushes, garden, sky, and birds are skipped!
       setToonRefractionPass(true);
       uniforms.uInRefract.value = 1.0;
       camera.layers.set(REFRACT_LAYER);
@@ -496,7 +486,7 @@ export function createStream(forestBake = null) {
           }
         }
         const sVec = forestBake ? forestBake.uniforms.uSeason.value : null;
-        const floatAmt = sVec ? (sVec.x * 0.95 + sVec.y * 0.22 + sVec.z * 1.0) : 0.0;
+        const floatAmt = sVec ? (sVec.x * 0.90 + sVec.y * 0.12 + sVec.z * 1.0) : 0.0;
         leaves.mesh.visible = floatAmt > 0.06;
         if (leaves.mesh.visible) {
           leaves.update(dt, uniforms.uTime.value, sVec, floatAmt);
@@ -506,50 +496,53 @@ export function createStream(forestBake = null) {
   });
 }
 
-// High-detail stratified water-worn river stone (`detail = 4` = 2560 faces -> crisp
-// natural rock facets & sedimentary river ledges without low-poly icosahedron kinks).
-function buildSculptedRockGeo(seedIdx, detail = 4) {
+// Crisp chiseled angular-faceted limestone boulder geometry matching Cozy Country rocks
+function buildSculptedRockGeo(seedIdx, detail = 3) {
   const raw = new THREE.IcosahedronGeometry(1, detail);
   raw.deleteAttribute('uv');
   const g = mergeVertices(raw);
   const pos = g.attributes.position;
   const uvs = new Float32Array(pos.count * 2);
 
+  // 14 crisp geological fracture cleavage planes (chiseled planar facets, never smooth eggs!)
   const planes = [];
-  for (let k = 0; k < 7; k++) {
+  for (let k = 0; k < 14; k++) {
+    const az = (k / 14) * Math.PI * 2 + (Math.random() - 0.5) * 0.42;
+    const elev = k < 3 ? (0.72 + Math.random() * 0.24) : ((Math.random() - 0.18) * 0.85);
     const dir = new THREE.Vector3(
-      Math.random() - 0.5,
-      (Math.random() - 0.25) * 0.95,
-      Math.random() - 0.5
+      Math.cos(az) * Math.sqrt(Math.max(0.05, 1 - elev * elev)),
+      elev,
+      Math.sin(az) * Math.sqrt(Math.max(0.05, 1 - elev * elev))
     ).normalize();
-    planes.push({ dir, cut: 0.72 + Math.random() * 0.20, sharp: 0.58 + Math.random() * 0.22 });
+    planes.push({
+      dir,
+      cut: (k < 3 ? 0.58 : 0.64) + Math.random() * 0.20,
+      sharp: 0.90 + Math.random() * 0.08,
+    });
   }
-  const f1 = 1.7 + seedIdx * 0.48 + Math.random() * 0.35;
-  const f2 = 3.2 + seedIdx * 0.55 + Math.random() * 0.5;
-  const f3 = 6.4 + seedIdx * 0.8;
+  const f1 = 1.9 + seedIdx * 0.48 + Math.random() * 0.35;
+  const f2 = 3.6 + seedIdx * 0.55 + Math.random() * 0.5;
   const ph = Math.random() * 6.28;
   const v = new THREE.Vector3();
 
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
-    // Stratified sedimentary terrace bands + water-eroded ridges
-    const strata = Math.sin(v.y * 5.2 + Math.sin(v.x * 2.4 + ph) * 0.55) * 0.045;
-    const ridge1 = 1.0 - Math.abs(Math.sin(v.x * f1 + v.z * 1.35 + ph));
+    // Stepped sedimentary limestone ledges
+    const shelf = Math.floor((v.y + 1.1) * 3.4) * 0.028;
+    const ridge1 = 1.0 - Math.abs(Math.sin(v.x * f1 + v.z * 1.45 + ph));
     const ridge2 = 1.0 - Math.abs(Math.cos(v.y * f2 - v.x * 1.55 + ph * 0.7));
-    const micro = Math.sin(v.x * f3 + v.y * f3 * 0.8 - v.z * f3 * 0.9) * 0.018;
-    const r = 0.86 + ridge1 * 0.14 + ridge2 * 0.07 + strata + micro;
+    const r = 0.88 + ridge1 * 0.16 + ridge2 * 0.08 + shelf;
     v.multiplyScalar(r);
 
     for (const pl of planes) {
       const proj = v.dot(pl.dir);
       if (proj > pl.cut) {
-        // Smoothly beveled fracture ledge rather than harsh crease
         const excess = proj - pl.cut;
         v.addScaledVector(pl.dir, -excess * pl.sharp);
       }
     }
-    if (v.y < 0) v.y *= 0.66;
-    else v.y *= 0.85;
+    if (v.y < 0) v.y *= 0.62;
+    else v.y *= 0.82;
 
     pos.setXYZ(i, v.x, v.y, v.z);
     uvs[i * 2] = Math.atan2(v.z, v.x) / (Math.PI * 2) + 0.5;
@@ -561,10 +554,10 @@ function buildSculptedRockGeo(seedIdx, detail = 4) {
   return g;
 }
 
-function makePainterlyBoulderMaterial(rockTex, uniforms, hasForestBake) {
+function makeCozyBoulderMaterial(rockTex, uniforms, hasForestBake) {
   const mat = new THREE.MeshStandardMaterial({
     map: rockTex,
-    roughness: 0.94,
+    roughness: 0.90,
     metalness: 0.0,
   });
   mat.userData.skipToon = true;
@@ -623,55 +616,73 @@ function makePainterlyBoulderMaterial(rockTex, uniforms, hasForestBake) {
           float shadow = wSunShadow(reflectedLight);
           ${hasForestBake ? /* glsl */ `
             vec3 domR = sampleForestDeepSun(vRockWPos);
-            shadow *= mix(0.18, 1.0, domR.x);
+            shadow *= mix(0.38, 1.0, domR.x);
             vec4 gBakeR = sampleForestGroundBake(vRockWPos.xz);
-            float rockSkyAO = gBakeR.x;
+            float rockSkyAO = mix(0.76, 1.0, gBakeR.x);
           ` : 'float rockSkyAO = 1.0;'}
 
-          vec3 N = normalize(vRockWNrm);
+          // Blend 74% crisp planar triangle facet normal with 26% vertex normal
+          // for authentic Cozy Country chiseled angular limestone rock faces!
+          vec3 smoothN = normalize(vRockWNrm);
+          vec3 dpx = dFdx(vRockWPos);
+          vec3 dpy = dFdy(vRockWPos);
+          vec3 faceN = cross(dpx, dpy);
+          float faceLen = length(faceN);
+          if (faceLen > 1e-7) {
+            faceN /= faceLen;
+            if (dot(faceN, smoothN) < 0.0) faceN = -faceN;
+          } else {
+            faceN = smoothN;
+          }
+          vec3 N = normalize(mix(smoothN, faceN, 0.74));
+
           float dy = vRockWPos.y - vRockWaterY;
           float tW = mod(uTime, 3600.0);
 
-          vec3 albedo = diffuseColor.rgb;
+          // Cool-neutral weathered ash / limestone grey albedo (never pitch-black charcoal!)
+          float texGrey = dot(diffuseColor.rgb, vec3(0.30, 0.59, 0.11));
+          float strataWave = sin(vRockWPos.y * 7.2 + vRockWPos.x * 1.3 - vRockWPos.z * 1.1) * 0.04;
+          vec3 coolStone = mix(vec3(0.46, 0.51, 0.55), vec3(0.76, 0.79, 0.80), clamp(texGrey * 1.28 + strataWave, 0.0, 1.0));
 
-          // Velvet woodland moss cushions on upward stone shelves
+          // Subtle moss accent only on upper dry ledges
           float m1 = wNoiseGrad(vRockWPos.xz * 1.15 + vec2(3.1, 7.4)).x;
           float m2 = wNoiseGrad(vRockWPos.xz * 3.4 - vec2(5.2, 1.8)).x;
-          float mossSignal = m1 * 0.62 + m2 * 0.38 + N.y * 0.42;
-          float mossMask = smoothstep(0.90, 1.12, mossSignal) * smoothstep(0.08, 0.28, dy);
-          vec3 mossCol = mix(vec3(0.16, 0.28, 0.08), vec3(0.28, 0.42, 0.12), m2);
-          albedo = mix(albedo, mossCol, mossMask * 0.76);
+          float mossMask = smoothstep(1.02, 1.22, m1 * 0.62 + m2 * 0.38 + N.y * 0.38) * smoothstep(0.22, 0.58, dy);
+          coolStone = mix(coolStone, vec3(0.30, 0.42, 0.14), mossMask * 0.32);
 
-          // Wet capillary darkening band along waterline
-          float wetRim = 1.0 - smoothstep(-0.02, 0.24, dy);
-          albedo *= mix(1.0, 0.52, wetRim);
+          // Gentle waterline damp band (no double-darkening!)
+          float wetRim = (1.0 - smoothstep(0.0, 0.22, dy)) * smoothstep(-0.22, 0.02, dy);
+          coolStone *= mix(1.0, 0.82, wetRim);
 
-          // Painterly Watercolor Wash + Winter Snow Caps on Boulders
           float ndl = dot(N, uSunDir);
-          float sunFace = smoothstep(0.02, 0.38, ndl * 0.5 + 0.32) * shadow;
-          float rockMeniscus = exp(-pow((sunFace - 0.38) / 0.09, 2.0)) * 0.14;
+          float sunFace = smoothstep(-0.04, 0.38, ndl) * shadow;
           float skyUp = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
-          float underCutAO = smoothstep(-0.65, 0.15, N.y) * 0.32 + 0.68;
-          vec3 shadowLight = mix(vec3(0.22, 0.32, 0.50), vec3(0.46, 0.56, 0.70), skyUp) * rockSkyAO * underCutAO;
-          vec3 sunLight = vec3(1.16, 1.08, 0.94);
-          vec3 rockCol = albedo * mix(shadowLight, sunLight, sunFace) * (1.0 - rockMeniscus);
-          ${hasForestBake ? `float snowShelf = smoothstep(0.32, 0.68, N.y) * smoothstep(0.06, 0.24, dy);
-          vec3 boulderSnow = mix(vec3(0.21, 0.33, 0.62), vec3(1.18, 1.14, 1.04), sunFace);
-          rockCol = mix(rockCol, boulderSnow, snowShelf * uWinterMix * 0.90);` : ''}
+          float underCutAO = smoothstep(-0.65, 0.18, N.y) * 0.22 + 0.78;
+
+          // Clean 3-value limestone plane contrast: cool blue-slate shadow -> neutral mid -> warm ash sunlit top
+          vec3 shadowLight = mix(vec3(0.42, 0.49, 0.56), vec3(0.66, 0.73, 0.79), skyUp) * rockSkyAO * underCutAO;
+          vec3 sunLight = vec3(1.12, 1.10, 1.05);
+          vec3 rockCol = coolStone * mix(shadowLight, sunLight, sunFace);
+
+          ${hasForestBake ? `float snowShelf = smoothstep(0.35, 0.70, N.y) * smoothstep(0.08, 0.26, dy);
+          vec3 boulderSnow = mix(vec3(0.48, 0.58, 0.75), vec3(1.05, 1.07, 1.09), sunFace);
+          rockCol = mix(rockCol, boulderSnow, snowShelf * uWinterMix * 0.88);` : ''}
 
           vec3 V = normalize(cameraPosition - vRockWPos);
           vec3 H = normalize(uSunDir + V);
-          float wetSpec = pow(max(dot(N, H), 0.0), 48.0) * wetRim * smoothstep(-0.02, 0.07, dy) * shadow * 0.48;
-          rockCol += vec3(0.95, 0.96, 0.90) * wetSpec;
+          float wetSpec = pow(max(dot(N, H), 0.0), 48.0) * wetRim * shadow * 0.32;
+          rockCol += vec3(0.92, 0.95, 0.96) * wetSpec;
 
           float subDepth = max(0.0, -dy);
-          if (subDepth > 0.0) {
+          if (subDepth > 0.02) {
+            float subMask = smoothstep(0.02, 0.28, subDepth);
             float caust = wCaustics(vRockWPos.xz * 0.52, tW);
-            rockCol *= 0.44;
-            rockCol += vec3(0.14, 0.19, 0.12) * caust * shadow * max(N.y * 0.7 + 0.3, 0.0) * exp(-subDepth * 0.45) * 0.26;
-            float absorb = clamp(1.0 - exp(-subDepth * 0.46), 0.0, 0.62);
-            vec3 waterTint = mix(vec3(0.020, 0.048, 0.042), vec3(0.080, 0.135, 0.105), shadow);
-            rockCol = mix(rockCol, waterTint, absorb);
+            vec3 subCol = rockCol * 0.72;
+            subCol += vec3(0.14, 0.18, 0.19) * caust * shadow * max(N.y * 0.7 + 0.3, 0.0) * exp(-subDepth * 0.45) * 0.24;
+            float absorb = clamp(1.0 - exp(-subDepth * 0.42), 0.0, 0.52);
+            vec3 waterTint = mix(vec3(0.075, 0.115, 0.135), vec3(0.16, 0.23, 0.26), shadow);
+            subCol = mix(subCol, waterTint, absorb);
+            rockCol = mix(rockCol, subCol, subMask);
           }
 
           ${hasForestBake ? /* glsl */ `
@@ -685,7 +696,7 @@ function makePainterlyBoulderMaterial(rockTex, uniforms, hasForestBake) {
         #include <opaque_fragment>`
       );
   };
-  mat.customProgramCacheKey = () => `painterly-brook-boulder-v4-${hasForestBake ? 'fb' : '0'}`;
+  mat.customProgramCacheKey = () => `cozy-limestone-boulder-v2-${hasForestBake ? 'fb' : '0'}`;
   return mat;
 }
 
@@ -748,18 +759,18 @@ function buildSubmergedPebbles(baseGeo, rockTex, uniforms, lateral) {
           float tW = mod(uTime, 3600.0);
           float upFace = clamp(vPebWNrm.y * 0.5 + 0.5, 0.0, 1.0);
 
-          vec3 litStone = diffuseColor.rgb * mix(vec3(0.060, 0.095, 0.075), vec3(0.20, 0.24, 0.17), shadow * upFace);
+          vec3 litStone = diffuseColor.rgb * mix(vec3(0.075, 0.098, 0.112), vec3(0.22, 0.25, 0.27), shadow * upFace);
           float caust = wCaustics(vPebWPos.xz * 0.46, tW);
-          litStone += vec3(0.12, 0.17, 0.10) * caust * shadow * max(vPebWNrm.y, 0.0) * exp(-vSubDepth * 0.35) * 0.26;
+          litStone += vec3(0.12, 0.16, 0.17) * caust * shadow * max(vPebWNrm.y, 0.0) * exp(-vSubDepth * 0.35) * 0.24;
 
-          vec3 brookTint = mix(vec3(0.018, 0.045, 0.038), vec3(0.070, 0.125, 0.095), shadow);
+          vec3 brookTint = mix(vec3(0.032, 0.055, 0.065), vec3(0.090, 0.138, 0.152), shadow);
           float absorb = clamp(1.0 - exp(-vSubDepth * 0.36), 0.0, 0.62);
           outgoingLight = mix(litStone, brookTint, absorb);
         }
         #include <opaque_fragment>`
       );
   };
-  mat.customProgramCacheKey = () => 'submerged-brook-pebbles-v3';
+  mat.customProgramCacheKey = () => 'cozy-submerged-pebbles-v1';
 
   const pebbles = new THREE.InstancedMesh(geo, mat, COUNT);
   pebbles.receiveShadow = true;
@@ -781,10 +792,7 @@ function buildSubmergedPebbles(baseGeo, rockTex, uniforms, lateral) {
     dummy.updateMatrix();
     pebbles.setMatrixAt(i, dummy.matrix);
 
-    const tone = Math.random();
-    if (tone < 0.55) col.setHSL(0.10, 0.08, 0.76 + Math.random() * 0.14, THREE.SRGBColorSpace);
-    else if (tone < 0.85) col.setHSL(0.13, 0.06, 0.68 + Math.random() * 0.14, THREE.SRGBColorSpace);
-    else col.setHSL(0.28, 0.08, 0.60 + Math.random() * 0.12, THREE.SRGBColorSpace);
+    col.setHSL(0.56 + (Math.random() - 0.5) * 0.06, 0.04 + Math.random() * 0.05, 0.64 + Math.random() * 0.18, THREE.SRGBColorSpace);
     pebbles.setColorAt(i, col);
 
     depthArr[i] = Math.max(0.04, wy - y);
@@ -834,7 +842,7 @@ function buildWaterRibbon(uniforms, hasForestBake) {
       const th = terrainHeight(wx, wz);
       let realDepth = wy - th;
       if (casc > 0.05) {
-        const chuteCore = (1 - THREE.MathUtils.smoothstep(Math.abs(lat) / (hw + 0.5), 0.68, 1.02)) * 0.42 * casc;
+        const chuteCore = (1 - THREE.MathUtils.smoothstep(Math.abs(lat) / (hw + 0.5), 0.68, 1.02)) * 0.45 * casc;
         realDepth = Math.max(realDepth, chuteCore);
       }
 
@@ -873,7 +881,7 @@ function buildWaterRibbon(uniforms, hasForestBake) {
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
-    roughness: 0.15,
+    roughness: 0.14,
     metalness: 0.0,
   });
   mat.userData.skipToon = true;
@@ -921,7 +929,7 @@ function buildWaterRibbon(uniforms, hasForestBake) {
            float tW = mod(uTime, 3600.0);
            float crossM = (aWUv.y * 2.0 - 1.0) * aWWidth;
            float depthMask = smoothstep(0.03, 0.22, aWDepth);
-           float swell = sin(aWUv.x * 2.2 + tW * 5.6 + crossM * 1.1) * 0.042 * (aWCascade + 0.28 * aWNarrow)
+           float swell = sin(aWUv.x * 2.2 + tW * 5.8 + crossM * 1.1) * 0.046 * (aWCascade + 0.30 * aWNarrow)
                        + cos(aWUv.x * 0.85 + tW * 2.7 - crossM * 0.65) * 0.018 * depthMask
                        + sin(aWUv.x * 1.65 + tW * 3.8 + crossM * 1.45) * 0.011 * depthMask;
            transformed.y += swell;
@@ -967,15 +975,15 @@ function buildWaterRibbon(uniforms, hasForestBake) {
           float shadow = wSunShadow(reflectedLight);
           ${hasForestBake ? /* glsl */ `
             vec3 domW = sampleForestDeepSun(vWPos);
-            shadow *= mix(0.12, 1.0, domW.x);
+            shadow *= mix(0.16, 1.0, domW.x);
           ` : ''}
 
-          float rush = clamp(0.35 + vWNarrow * 0.55 + vWCascade * 1.05 + vWPlunge.x * 0.45, 0.0, 1.6);
+          float rush = clamp(0.38 + vWNarrow * 0.58 + vWCascade * 1.15 + vWPlunge.x * 0.55, 0.0, 1.75);
 
           vec2 warp = (wNoiseGrad(vec2(arcU * 0.16 + tW * 0.24, crossM * 0.22)).yz) * 0.26;
-          vec2 uvA = vec2(arcU * 0.14 + tW * (0.30 + rush * 0.15), crossM * 0.18) + warp;
-          vec2 uvB = mat2(0.93, -0.36, 0.36, 0.93) * vec2(arcU * 0.34 + tW * (0.50 + rush * 0.22), crossM * 0.42 + 3.1);
-          vec2 uvC = mat2(0.82, 0.57, -0.57, 0.82) * vec2(arcU * 0.72 + tW * (0.78 + rush * 0.28), crossM * 0.82 - 7.4);
+          vec2 uvA = vec2(arcU * 0.14 + tW * (0.32 + rush * 0.16), crossM * 0.18) + warp;
+          vec2 uvB = mat2(0.93, -0.36, 0.36, 0.93) * vec2(arcU * 0.34 + tW * (0.52 + rush * 0.24), crossM * 0.42 + 3.1);
+          vec2 uvC = mat2(0.82, 0.57, -0.57, 0.82) * vec2(arcU * 0.72 + tW * (0.80 + rush * 0.30), crossM * 0.82 - 7.4);
 
           vec3 nA = texture2D(uNormalMap, uvA).xyz * 2.0 - 1.0;
           vec3 nB = texture2D(uNormalMap, uvB).xyz * 2.0 - 1.0;
@@ -999,162 +1007,101 @@ function buildWaterRibbon(uniforms, hasForestBake) {
           vec3 V = normalize(cameraPosition - vWPos);
           float NdotV = clamp(dot(wNormal, V), 0.0, 1.0);
 
-          ${hasForestBake ? 'vec4 wSeas = uSeason; float wMixW = uSeason.w;' : 'vec4 wSeas = vec4(0.0, 0.0, 0.0, 1.0); float wMixW = 1.0;'}
-          vec3 sunTint = mix(vec3(1.0), uSunColor, 0.22);
-          vec3 cSunShallow = (vec3(0.58, 0.80, 0.78) * wSeas.x + vec3(0.48, 0.76, 0.72) * wSeas.y + vec3(0.48, 0.70, 0.76) * wSeas.z + vec3(0.48, 0.66, 0.92) * wSeas.w) * sunTint;
-          vec3 cSunDeep    = (vec3(0.34, 0.62, 0.64) * wSeas.x + vec3(0.26, 0.56, 0.58) * wSeas.y + vec3(0.26, 0.50, 0.64) * wSeas.z + vec3(0.24, 0.42, 0.74) * wSeas.w) * sunTint;
-          vec3 cShadeDeep  = vec3(0.085, 0.185, 0.320) * wSeas.x + vec3(0.065, 0.155, 0.285) * wSeas.y + vec3(0.080, 0.155, 0.330) * wSeas.z + vec3(0.095, 0.195, 0.440) * wSeas.w;
-          float depthFactor = 1.0 - exp(-depth * 0.58);
+          // Cool clear mountain-slate water matching Cozy Country (never tropical cyan!)
+          vec3 cSunShallow = vec3(0.48, 0.60, 0.64);
+          vec3 cSunDeep    = vec3(0.28, 0.40, 0.46);
+          vec3 cShadeDeep  = vec3(0.085, 0.145, 0.195);
+          float depthFactor = 1.0 - exp(-depth * 0.56);
           vec3 sunlitCol = mix(cSunShallow, cSunDeep, depthFactor);
           vec3 waterCol  = mix(cShadeDeep, sunlitCol, shadow);
 
           float rippleRelief = clamp(dot(wNormal, normalize(vec3(uSunDir.x * 0.5, 0.85, uSunDir.z * 0.5))), 0.0, 1.0);
-          waterCol *= mix(0.78, 1.15, smoothstep(0.35, 0.96, rippleRelief));
+          waterCol *= mix(0.80, 1.14, smoothstep(0.35, 0.96, rippleRelief));
 
           vec3 R = reflect(-V, wNormal);
           float ry = clamp(R.y, 0.0, 1.0);
-          vec3 canopyRefl = mix(vec3(0.035, 0.078, 0.072), vec3(0.14, 0.24, 0.18), shadow);
-          vec3 skyRefl    = mix(uSkyColor * 0.82, mix(uSkyColor, vec3(0.96, 0.98, 0.96), 0.45), smoothstep(0.08, 0.55, ry));
-          float treeMask  = clamp((1.0 - smoothstep(0.08, 0.42, ry)) * 0.52 + (1.0 - shadow) * 0.36, 0.0, 0.82);
+          vec3 canopyRefl = mix(vec3(0.055, 0.088, 0.055), vec3(0.18, 0.25, 0.12), shadow);
+          vec3 skyRefl    = mix(uSkyColor * 0.84, mix(uSkyColor, vec3(0.95, 0.97, 0.98), 0.45), smoothstep(0.08, 0.55, ry));
+          float treeMask  = clamp((1.0 - smoothstep(0.08, 0.40, ry)) * 0.48 + (1.0 - shadow) * 0.34, 0.0, 0.78);
           vec3 envRefl    = mix(skyRefl, canopyRefl, treeMask);
 
           float crestGlint = smoothstep(0.40, 0.84, abs(slope.x) + abs(slope.y)) * (0.20 + 0.16 * (1.0 - shadow));
-          float fresnel = clamp(0.05 + 0.56 * pow(1.0 - NdotV, 3.4) + crestGlint * 0.40, 0.0, 0.72);
+          float fresnel = clamp(0.06 + 0.56 * pow(1.0 - NdotV, 3.4) + crestGlint * 0.38, 0.0, 0.72);
           waterCol = mix(waterCol, envRefl, fresnel);
 
+          // Rich frothy Cozy Country whitewater rapids & cascade chutes
           float warpY = crossM + (nA.x) * 0.65 + sin(arcU * 0.24 + tW * 0.9) * 0.32;
-          float streak1 = wFlowFbm(vec2(arcU * 0.30, warpY * 2.35), tW * (1.95 + rush * 0.95));
-          float streak2 = wFlowFbm(vec2(arcU * 0.64 + 11.3, warpY * 4.2 - 4.2), tW * (2.85 + rush * 1.20));
-          float bubbleMask = smoothstep(0.45, 0.85, nC.z * 0.5 + 0.5 + streak2 * 0.55);
+          float streak1 = wFlowFbm(vec2(arcU * 0.30, warpY * 2.35), tW * (2.05 + rush * 1.0));
+          float streak2 = wFlowFbm(vec2(arcU * 0.64 + 11.3, warpY * 4.2 - 4.2), tW * (2.95 + rush * 1.25));
+          float bubbleMask = smoothstep(0.40, 0.84, nC.z * 0.5 + 0.5 + streak2 * 0.58);
 
-          float silkyThreads = smoothstep(0.68, 0.92, streak1 * 0.55 + streak2 * 0.45)
-                             * (0.16 * vWNarrow + 0.20 * vWPlunge.x)
-                             * smoothstep(0.06, 0.28, depth);
+          float silkyThreads = smoothstep(0.60, 0.88, streak1 * 0.55 + streak2 * 0.45)
+                             * (0.24 * vWNarrow + 0.30 * vWPlunge.x + 0.08)
+                             * smoothstep(0.05, 0.25, depth);
 
           float rapidMix = streak1 * 0.42 + streak2 * 0.58;
-          float cascadeFroth = vWCascade * smoothstep(0.36, 0.80, rapidMix + vWCascade * 0.22) * (0.62 + 0.38 * bubbleMask);
-          float plungeFroth  = vWPlunge.x * smoothstep(0.50, 0.86, rapidMix + 0.10 * sin(vWPlunge.y * 14.0 - tW * 4.2))
-                             * smoothstep(0.06, 0.24, depth);
+          float cascadeFroth = vWCascade * smoothstep(0.24, 0.74, rapidMix + vWCascade * 0.30) * (0.68 + 0.32 * bubbleMask);
+          float plungeFroth  = vWPlunge.x * smoothstep(0.38, 0.82, rapidMix + 0.10 * sin(vWPlunge.y * 14.0 - tW * 4.2))
+                             * smoothstep(0.05, 0.22, depth);
 
-          float bankBrush = (1.0 - smoothstep(0.03, 0.22, depth)) * smoothstep(0.008, 0.04, depth);
-          float shoreWisps = bankBrush * smoothstep(0.64, 0.88, streak2) * (0.10 + 0.15 * rush);
+          float bankBrush = (1.0 - smoothstep(0.03, 0.24, depth)) * smoothstep(0.008, 0.04, depth);
+          float shoreWisps = bankBrush * smoothstep(0.58, 0.85, streak2) * (0.14 + 0.18 * rush);
 
-          float foamAlpha = clamp(silkyThreads + cascadeFroth * 0.72 + plungeFroth * 0.42 + shoreWisps, 0.0, 0.80);
+          float foamAlpha = clamp(silkyThreads + cascadeFroth * 0.88 + plungeFroth * 0.58 + shoreWisps, 0.0, 0.90);
 
-          float foamSkyLum = clamp(dot(uSkyColor, vec3(0.2126, 0.7152, 0.0722)) * 1.55 + 0.16, 0.22, 1.0);
-          vec3 foamShade = vec3(0.42, 0.50, 0.56) * foamSkyLum;
-          vec3 foamSun   = vec3(0.94, 0.96, 0.95) * mix(0.45, 1.0, foamSkyLum);
-          vec3 foamCol   = mix(foamShade, foamSun, clamp(shadow * (0.78 + 0.22 * streak2) + 0.12 * streak1, 0.0, 1.0));
+          float foamSkyLum = clamp(dot(uSkyColor, vec3(0.2126, 0.7152, 0.0722)) * 1.55 + 0.16, 0.25, 1.0);
+          vec3 foamShade = vec3(0.50, 0.58, 0.63) * foamSkyLum;
+          vec3 foamSun   = vec3(0.95, 0.97, 0.98) * mix(0.48, 1.0, foamSkyLum);
+          vec3 foamCol   = mix(foamShade, foamSun, clamp(shadow * (0.80 + 0.20 * streak2) + 0.14 * streak1, 0.0, 1.0));
 
           vec3 H = normalize(uSunDir + V);
           float NdotH = max(dot(wNormal, H), 0.0);
           float NdotHSpark = max(dot(sparkNormal, H), 0.0);
 
-          float broadSheen = pow(NdotH, 46.0) * 0.48 * shadow;
-          float crispGlint = pow(NdotHSpark, 240.0) * 2.45 * shadow * microFade;
-          float microTwinkle = pow(max(dot(sparkNormal, normalize(V + normalize(uSunDir + vec3(0.0, 0.45, 0.0)))), 0.0), 96.0)
-                             * smoothstep(0.18, 0.54, abs(nC.x) + abs(nB.y)) * (0.18 + 0.95 * shadow) * microFade;
-          vec3 Hsky = normalize(normalize(vec3(-uSunDir.x * 0.25, 1.0, -uSunDir.z * 0.25)) + V);
-          float skySpark = pow(max(dot(sparkNormal, Hsky), 0.0), 76.0) * (0.36 + 0.38 * (1.0 - shadow)) * microFade;
-
-          float sparkleSuppress = 1.0 - foamAlpha * 0.78;
-          vec3 glintColor = mix(vec3(1.0, 0.99, 0.95), uSunColor, 0.34);
-          waterCol += glintColor * (broadSheen + crispGlint + microTwinkle) * sparkleSuppress;
-          waterCol += vec3(0.88, 0.94, 0.93) * skySpark * sparkleSuppress;
-
-          vec3 finalCol = mix(waterCol, foamCol, foamAlpha);
+          float broadSheen = pow(NdotH, 48.0) * 0.42 * shadow;
+          float crispGlint = pow(NdotHSpark, 240.0) * 1.95 * shadow * microFade;
+          float sparkleSuppress = 1.0 - foamAlpha * 0.82;
+          vec3 glintColor = mix(vec3(1.0, 0.99, 0.96), uSunColor, 0.30);
 
           float edgeFeather = smoothstep(-0.005, 0.085, vWDepth);
-          bool isUnderwater = (!gl_FrontFacing) || (cameraPosition.y < vWPos.y - 0.01);
-          if (isUnderwater) {
-            vec3 uw1 = wNoiseGrad(vec2(arcU * 0.38 + tW * 1.35, crossM * 0.44 - tW * 0.25));
-            vec3 uw2 = wNoiseGrad(mat2(0.82, -0.57, 0.57, 0.82) * vec2(arcU * 0.95 + tW * 2.10, crossM * 1.05 + tW * 0.42));
-            vec2 uSlope = uw1.yz * 0.62 + uw2.yz * 0.52;
-            vec3 underN = normalize(vec3(
-              -(flowDir.x * uSlope.x + crossDir.x * uSlope.y),
-              -0.72,
-              -(flowDir.z * uSlope.x + crossDir.z * uSlope.y)
-            ));
+          vec3 surfaceCol;
+          float outAlpha;
+          if (uHasRefraction > 0.5) {
+            vec2 screenUv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
+            float shoreDamp = smoothstep(0.0, 0.26, depth);
+            vec2 refractOff = slope * (0.015 + 0.022 * clamp(depth * 0.55, 0.0, 1.0)) * shoreDamp;
+            vec3 refracted = vec3(
+              texture2D(uSceneTex, clamp(screenUv + refractOff * 1.05, vec2(0.002), vec2(0.998))).r,
+              texture2D(uSceneTex, clamp(screenUv + refractOff,        vec2(0.002), vec2(0.998))).g,
+              texture2D(uSceneTex, clamp(screenUv + refractOff * 0.95, vec2(0.002), vec2(0.998))).b
+            );
 
-            float cosUp = clamp(-V.y, 0.0, 1.0);
-            float waveTilt = (uw1.x - 0.5) * 0.16 + (uw2.x - 0.5) * 0.10;
-            float snellWindow = smoothstep(0.58, 0.78, cosUp + waveTilt);
-            float snellRim = smoothstep(0.44, 0.62, cosUp + waveTilt) * (1.0 - smoothstep(0.64, 0.82, cosUp + waveTilt));
+            vec3 transmit = exp(-depth * vec3(0.42, 0.26, 0.24));
+            vec3 bodyCol = refracted * mix(vec3(0.88, 0.94, 0.95), transmit, clamp(depth * 0.55, 0.0, 1.0));
 
-            vec3 Runder = reflect(-V, underN);
-            float facetBright = smoothstep(-0.28, 0.35, Runder.y);
-            float ribbon1 = pow(1.0 - abs(uw1.x * 2.0 - 1.0), 3.0);
-            float ribbon2 = pow(1.0 - abs(uw2.x * 2.0 - 1.0), 3.8);
-            float waveCrests = clamp(ribbon1 * 0.65 + ribbon2 * 0.78, 0.0, 1.0);
-            float underCaust = wCaustics(vec2(arcU * 0.32, crossM * 0.36) + uSlope * 0.24, tW * 1.15);
+            vec3 scatterCol = mix(vec3(0.08, 0.14, 0.18), vec3(0.24, 0.36, 0.42), shadow);
+            float scatterAmt = clamp(1.0 - exp(-depth * 0.30), 0.0, 0.48);
+            bodyCol = mix(bodyCol, scatterCol, scatterAmt);
 
-            vec3 tirDark   = vec3(0.025, 0.090, 0.082);
-            vec3 tirMid    = vec3(0.090, 0.215, 0.195);
-            vec3 tirSilver = vec3(0.28, 0.42, 0.39);
-            vec3 tirCol = mix(tirDark, tirMid, facetBright);
-            tirCol = mix(tirCol, tirSilver, smoothstep(0.28, 0.88, waveCrests * 0.85 + facetBright * 0.30));
-
-            vec3 underSky = mix(vec3(0.24, 0.40, 0.38), vec3(0.50, 0.58, 0.55), smoothstep(0.60, 0.94, cosUp));
-            float sunThru = pow(max(dot(normalize(-V), normalize(uSunDir + vec3(uSlope.x * 0.35, 0.0, uSlope.y * 0.35))), 0.0), 12.0);
-            vec3 windowCol = mix(tirMid, underSky, 0.65) + uSunColor * sunThru * 0.65;
-            vec3 underCol = mix(tirCol, windowCol, snellWindow);
-            underCol += mix(vec3(0.75, 0.86, 0.82), uSunColor, 0.38) * (underCaust * 0.22 + snellRim * 0.28);
-            underCol = mix(underCol, vec3(0.92, 0.97, 0.95), foamAlpha * 0.65);
-
-            float tirAlpha = mix(0.86, 0.97, clamp(waveCrests + underCaust * 0.4, 0.0, 1.0));
-            float winAlpha = mix(0.28, 0.54, clamp(waveCrests + underCaust * 0.4, 0.0, 1.0));
-            float underAlpha = clamp(mix(tirAlpha, winAlpha, snellWindow) + snellRim * 0.25 + foamAlpha * 0.35, 0.28, 0.98) * edgeFeather;
-            gl_FragColor = vec4(underCol, underAlpha);
+            bodyCol *= mix(0.86, 1.12, smoothstep(0.32, 0.95, rippleRelief));
+            surfaceCol = mix(bodyCol, envRefl, fresnel * (0.54 + 0.22 * (1.0 - shadow)));
+            surfaceCol += glintColor * (broadSheen * 0.85 + crispGlint) * sparkleSuppress;
+            surfaceCol = mix(surfaceCol, foamCol, foamAlpha);
+            outAlpha = edgeFeather;
           } else {
-            vec3 surfaceCol;
-            float outAlpha;
-            if (uHasRefraction > 0.5) {
-              vec2 screenUv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
-              float shoreDamp = smoothstep(0.0, 0.26, depth);
-              vec2 refractOff = slope * (0.015 + 0.022 * clamp(depth * 0.55, 0.0, 1.0)) * shoreDamp;
-              vec2 uvR = clamp(screenUv + refractOff * 1.06, vec2(0.002), vec2(0.998));
-              vec2 uvG = clamp(screenUv + refractOff,        vec2(0.002), vec2(0.998));
-              vec2 uvB = clamp(screenUv + refractOff * 0.94, vec2(0.002), vec2(0.998));
-              vec3 refracted = vec3(
-                texture2D(uSceneTex, uvR).r,
-                texture2D(uSceneTex, uvG).g,
-                texture2D(uSceneTex, uvB).b
-              );
-
-              vec3 transmit = exp(-depth * vec3(0.46, 0.18, 0.23));
-              vec3 bodyCol = refracted * mix(vec3(0.84, 0.96, 0.92), transmit, clamp(depth * 0.55, 0.0, 1.0));
-
-              vec3 scatterCol = mix(
-                mix(vec3(0.065, 0.145, 0.275), vec3(0.24, 0.48, 0.48), shadow),
-                mix(vec3(0.105, 0.205, 0.450), vec3(0.32, 0.50, 0.80), shadow),
-                wMixW
-              );
-              float scatterAmt = clamp(1.0 - exp(-depth * 0.32), 0.0, 0.52);
-              bodyCol = mix(bodyCol, scatterCol, scatterAmt);
-
-              bodyCol *= mix(0.85, 1.13, smoothstep(0.32, 0.95, rippleRelief));
-              surfaceCol = mix(bodyCol, envRefl, fresnel * (0.56 + 0.24 * (1.0 - shadow)));
-              surfaceCol += glintColor * (broadSheen * 0.85 + crispGlint + microTwinkle) * sparkleSuppress;
-              surfaceCol += vec3(0.86, 0.94, 0.92) * skySpark * 0.80 * sparkleSuppress;
-              surfaceCol = mix(surfaceCol, foamCol, foamAlpha);
-              outAlpha = edgeFeather;
-            } else {
-              float baseAlpha = mix(0.12, 0.38, depthFactor);
-              baseAlpha = mix(baseAlpha + 0.16, baseAlpha, shadow);
-              float glintBoost = clamp((crispGlint + microTwinkle) * 0.35 + broadSheen * 0.32 + skySpark * 0.25, 0.0, 0.62);
-              surfaceCol = finalCol;
-              outAlpha = clamp(baseAlpha + fresnel * 0.38 + foamAlpha * 0.72 + glintBoost, 0.0, 0.95) * edgeFeather;
-            }
-
-            ${hasForestBake ? /* glsl */ `
-              surfaceCol = applyForestAirLight(surfaceCol, vWPos, gl_FragCoord.xy);
-            ` : ''}
-            gl_FragColor = vec4(surfaceCol, outAlpha);
+            float baseAlpha = mix(0.16, 0.44, depthFactor);
+            surfaceCol = mix(waterCol + glintColor * (broadSheen + crispGlint) * sparkleSuppress, foamCol, foamAlpha);
+            outAlpha = clamp(baseAlpha + fresnel * 0.38 + foamAlpha * 0.78, 0.0, 0.96) * edgeFeather;
           }
+
+          ${hasForestBake ? /* glsl */ `
+            surfaceCol = applyForestAirLight(surfaceCol, vWPos, gl_FragCoord.xy);
+          ` : ''}
+          gl_FragColor = vec4(surfaceCol, outAlpha);
         }`
       );
   };
-  mat.customProgramCacheKey = () => `crystal-refract-brook-v6-${hasForestBake ? 'fb' : '0'}`;
+  mat.customProgramCacheKey = () => `cozy-refract-brook-v1-${hasForestBake ? 'fb' : '0'}`;
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
@@ -1208,37 +1155,29 @@ function buildWakeMesh(foamRings, uniforms) {
           float n2 = wNoiseGrad(vec2(x * 7.2 - tW * 3.4, y * 6.4)).x;
 
           float rippleWave = sin(r * 28.0 - tW * 4.8 + n1 * 4.5) * 0.5 + 0.5;
-          float contactMask = smoothstep(0.10, 0.20, r) * (1.0 - smoothstep(0.26, 0.48, r))
-                            * (0.55 + 0.45 * rippleWave);
-          float rippleRing = smoothstep(0.24, 0.30, r) * (1.0 - smoothstep(0.32, 0.44, r))
-                           * smoothstep(0.55, 0.88, rippleWave * 0.65 + n2 * 0.55);
           float collar = smoothstep(0.16, 0.24, r) * (1.0 - smoothstep(0.28, 0.44, r))
-                       * smoothstep(0.26, -0.14, x) * smoothstep(0.34, 0.76, n1 * 0.65 + n2 * 0.45);
-
+                       * smoothstep(0.26, -0.14, x) * smoothstep(0.32, 0.76, n1 * 0.65 + n2 * 0.45);
           float down = smoothstep(-0.06, 0.14, x) * (1.0 - smoothstep(0.26, 0.72, x));
           float armDist = abs(abs(y) - (0.22 + x * 0.54));
           float arms = (1.0 - smoothstep(0.015, 0.20 + x * 0.16, armDist)) * down
-                     * smoothstep(0.38, 0.78, n1 * 0.55 + n2 * 0.55);
+                     * smoothstep(0.36, 0.78, n1 * 0.55 + n2 * 0.55);
+          float rippleRing = smoothstep(0.24, 0.30, r) * (1.0 - smoothstep(0.32, 0.44, r))
+                           * smoothstep(0.52, 0.86, rippleWave * 0.65 + n2 * 0.55);
 
           float borderFade = smoothstep(0.0, 0.10, vWakeUv.x) * (1.0 - smoothstep(0.86, 1.0, vWakeUv.x))
                            * (1.0 - smoothstep(0.76, 0.98, abs(y)));
 
           float shadow = wSunShadow(reflectedLight);
-          float foam = clamp((collar * 0.72 + arms * 0.58 + rippleRing * 0.44) * borderFade, 0.0, 1.0);
-          float darkRing = contactMask * borderFade * (1.0 - foam * 0.85) * 0.44;
-
-          float totalAlpha = clamp(darkRing + foam * 0.58, 0.0, 0.82);
+          float foam = clamp((collar * 0.78 + arms * 0.62 + rippleRing * 0.46) * borderFade, 0.0, 1.0);
+          float totalAlpha = clamp(foam * 0.68, 0.0, 0.86);
           if (totalAlpha < 0.008) discard;
 
-          vec3 darkCol = vec3(0.032, 0.048, 0.042);
-          vec3 foamCol = mix(vec3(0.52, 0.56, 0.54), vec3(0.96, 0.97, 0.94), clamp(shadow * 0.85 + 0.15 * n1, 0.0, 1.0));
-          float foamRatio = clamp((foam * 0.58) / (totalAlpha + 1e-4), 0.0, 1.0);
-          vec3 col = mix(darkCol, foamCol, foamRatio);
-          gl_FragColor = vec4(col, totalAlpha);
+          vec3 foamCol = mix(vec3(0.54, 0.60, 0.64), vec3(0.96, 0.98, 0.98), clamp(shadow * 0.85 + 0.15 * n1, 0.0, 1.0));
+          gl_FragColor = vec4(foamCol, totalAlpha);
         }`
       );
   };
-  wakeMat.customProgramCacheKey = () => 'crystal-boulder-wake-v3';
+  wakeMat.customProgramCacheKey = () => 'cozy-boulder-wake-v1';
 
   const wakes = new THREE.InstancedMesh(wakeGeo, wakeMat, foamRings.length);
   wakes.receiveShadow = true;
@@ -1260,22 +1199,23 @@ function buildWakeMesh(foamRings, uniforms) {
   return wakes;
 }
 
+// Cozy Country billowing whitewater cascade mist hovering over rocky drops
 function buildStreamMist(uniforms, lateral) {
   const puffs = [];
   for (const d of DROPS) {
-    const tCenter = tOfArc(d.u - DROP_LEN * 0.25);
+    const tCenter = tOfArc(d.u - DROP_LEN * 0.18);
     const hw = halfWidthAt(tCenter);
     const wy = waterSurfaceAt(tCenter);
-    const count = Math.max(10, Math.round(hw * 1.15));
+    const count = Math.max(16, Math.round(hw * 1.65));
     for (let k = 0; k < count; k++) {
-      const lat = ((k + 0.5) / count - 0.5) * 2 * (hw * 0.82) + (Math.random() - 0.5) * 1.0;
-      const tt = THREE.MathUtils.clamp(tCenter + tSpan((Math.random() - 0.5) * 3.2), 0, 1);
+      const lat = ((k + 0.5) / count - 0.5) * 2 * (hw * 0.88) + (Math.random() - 0.5) * 1.2;
+      const tt = THREE.MathUtils.clamp(tCenter + tSpan((Math.random() - 0.5) * 4.4), 0, 1);
       const { x, z } = lateral(tt, lat);
       puffs.push({
         x,
-        y: wy + 0.34 + Math.random() * 0.44,
+        y: wy + 0.36 + Math.random() * 0.72,
         z,
-        s: 1.45 + Math.random() * 1.35,
+        s: 1.85 + Math.random() * 1.75,
         phase: Math.random() * 6.28,
       });
     }
@@ -1305,13 +1245,13 @@ function buildStreamMist(uniforms, lateral) {
        vMistPhase = aMistPhase;
        {
          float tW = mod(uTime, 3600.0);
-         float cycle = fract(tW * 0.24 + aMistPhase);
+         float cycle = fract(tW * 0.22 + aMistPhase);
          vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
          vec3 camU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
          mat3 im = mat3(instanceMatrix);
          float sc = max(length(im[0]), 1e-3);
-         vec2 corner = (uv - 0.5) * (0.85 + 0.45 * cycle);
-         vec3 worldOff = camR * (corner.x * sc) + camU * (corner.y * sc * 0.72) + vec3(0.0, cycle * 0.52, 0.0);
+         vec2 corner = (uv - 0.5) * (0.88 + 0.48 * cycle);
+         vec3 worldOff = camR * (corner.x * sc) + camU * (corner.y * sc * 0.68) + vec3(0.0, cycle * 0.65, 0.0);
          transformed = transpose(im) * worldOff / (sc * sc);
        }`
     );
@@ -1326,22 +1266,22 @@ function buildStreamMist(uniforms, lateral) {
         '#include <opaque_fragment>',
         `{
           float tW = mod(uTime, 3600.0);
-          float cycle = fract(tW * 0.24 + vMistPhase);
+          float cycle = fract(tW * 0.22 + vMistPhase);
           float life = sin(cycle * 3.14159265);
 
           vec2 p = (vMistUv - 0.5) * 2.0;
-          float r = length(p * vec2(0.9, 1.15));
-          float wisp = wNoiseGrad(p * 1.8 + vec2(tW * 0.35 + vMistPhase * 3.1, -tW * 0.25)).x;
-          float puff = (1.0 - smoothstep(0.18, 0.90, r - (wisp - 0.5) * 0.35)) * life;
+          float r = length(p * vec2(0.86, 1.18));
+          float wisp = wNoiseGrad(p * 1.9 + vec2(tW * 0.35 + vMistPhase * 3.1, -tW * 0.25)).x;
+          float puff = (1.0 - smoothstep(0.15, 0.92, r - (wisp - 0.5) * 0.38)) * life;
           if (puff < 0.006) discard;
 
           float shadow = wSunShadow(reflectedLight);
-          vec3 col = mix(vec3(0.62, 0.72, 0.70), vec3(0.97, 0.99, 0.96), 0.40 + 0.60 * shadow);
-          gl_FragColor = vec4(col, puff * 0.14);
+          vec3 col = mix(vec3(0.72, 0.80, 0.84), vec3(0.98, 0.99, 1.0), 0.45 + 0.55 * shadow);
+          gl_FragColor = vec4(col, puff * 0.22);
         }`
       );
   };
-  mat.customProgramCacheKey = () => 'crystal-brook-mist-v3';
+  mat.customProgramCacheKey = () => 'cozy-brook-mist-v1';
 
   const mesh = new THREE.InstancedMesh(geo, mat, puffs.length);
   mesh.receiveShadow = true;
@@ -1364,7 +1304,7 @@ function buildStreamMist(uniforms, lateral) {
 }
 
 function buildFloatingLeaves(lateral) {
-  const COUNT = perLength(70);
+  const COUNT = perLength(56);
   const shape = new THREE.Shape();
   shape.moveTo(0, -0.5);
   shape.quadraticCurveTo(0.42, -0.1, 0, 0.55);
@@ -1387,7 +1327,7 @@ function buildFloatingLeaves(lateral) {
   const leaves = [];
   const col = new THREE.Color();
   const sprCols = [new THREE.Color(0xf9d2de), new THREE.Color(0xf4b2c6), new THREE.Color(0xfce4ec), new THREE.Color(0xef9eb6), new THREE.Color(0xf7c4d4)];
-  const sumCols = [new THREE.Color(0x76a852), new THREE.Color(0x649646), new THREE.Color(0x88b860), new THREE.Color(0x5c8c44), new THREE.Color(0x7eae58)];
+  const sumCols = [new THREE.Color(0xa8b842), new THREE.Color(0x8ea234), new THREE.Color(0xc0c650), new THREE.Color(0x7c922c), new THREE.Color(0xb6be4a)];
   const autCols = [new THREE.Color(0xe8b838), new THREE.Color(0xdf9928), new THREE.Color(0xd45d28), new THREE.Color(0xefd058), new THREE.Color(0xc84e24)];
   let lastSig = '';
 
@@ -1396,13 +1336,13 @@ function buildFloatingLeaves(lateral) {
       t: Math.random(),
       latRatio: (Math.random() * 2 - 1) * 0.78,
       speed: 1.55 + Math.random() * 1.15,
-      scale: 0.24 + Math.random() * 0.22,
+      scale: 0.22 + Math.random() * 0.20,
       spin: (Math.random() - 0.5) * 1.4,
       yaw: Math.random() * Math.PI * 2,
       phase: Math.random() * Math.PI * 2,
       wobbleAmp: 0.35 + Math.random() * 0.55,
     });
-    mesh.setColorAt(i, autCols[i % autCols.length]);
+    mesh.setColorAt(i, sumCols[i % sumCols.length]);
   }
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
 

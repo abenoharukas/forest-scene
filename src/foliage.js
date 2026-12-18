@@ -1,32 +1,579 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { applyWind, keepAuthoredNormals } from './wind.js';
 import { cellSeed, withSeed } from './rng.js';
 import { terrainHeight, woodlandDensity } from './terrain.js';
 import {
-  streamCurve, streamAt, levelAt, halfWidthAt, inWater,
+  streamCurve, streamAt, levelAt, halfWidthAt, inWater, inStructureFootprint,
   STREAM_LENGTH, tOfArc,
 } from './streamPath.js';
-import {
-  makeFlowerSpikeTexture, makeMeadowFlowerTexture,
-  makeFlowerBushTexture, makeSedgeTexture, makeLeafFillTexture,
-} from './textures.js';
-import { makeBlobGeo } from './trees.js';
 
-// Undergrowth accents upgraded with:
-//   - Split colour + alphaMap textures (`alphaToCoverage: true`) so WebGL2 4x MSAA
-//     renders silky subpixel botanical edges with zero black mipmap fringes;
-//   - 3-card 60-degree star fans + baked root-to-tip vertex AO (`0.54 -> 1.0`) so
-//     flower stems and sedge bases nestle naturally into the turf instead of
-//     reading as pasted 2D paper cutouts.
+// ============================================================================
+// Cozy Country True-3D Sculpted Botanical Undergrowth (`src/foliage.js`)
+// Zero 2D cutout sticker cards! Every wildflower, lupine spike, streamside
+// golden-catkin reed, and meadow shrub is a true 3D procedural botanical mesh
+// with dihedral-folded 3D leaves, 3D bell florets, 6-petal 3D blossoms, and
+// rich per-vertex interior ambient occlusion:
+//   1. 3D Arching Golden-Catkin Reeds & V-Channel Sedges along rocky banks.
+//   2. 3D Pastel Pink-Lavender Lupine/Foxglove Raceme Bouquets in sweeping
+//      contour drifts woven through tall meadow grass.
+//   3. 3D 6-Petal Creamy-White Meadow Wildflowers with raised golden domes.
+//   4. 3D 185-Leaf Phyllotaxis Meadow Shrubs (Deep Olive & Sunlit Chartreuse).
+// ============================================================================
 
 const RATE = {
-  gardenClusters: 0.19607,
-  spikeClusters: 0.06127,
-  flowerAttempts: 0.05935,
-  bushAttempts: 0.00301,
+  reedClusters: 0.34,
+  spikeDrifts: 0.30,
+  whitePatchAttempts: 0.0075,
+  bushAttempts: 0.0068,
 };
 
+function localRng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ============================================================================
+// Low-level 3D Botanical Mesh Builders (Pure Vertex-Colored Opaque Geometry)
+// ============================================================================
+function createBotanicalBuffers() {
+  return { pos: [], nrm: [], cols: [], idx: [] };
+}
+
+function finalizeBotanicalGeo(buf) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(buf.pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(buf.nrm, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(buf.cols, 3));
+  g.setIndex(buf.idx);
+  g.computeBoundingSphere();
+  return g;
+}
+
+function pushVert(buf, p, n, c) {
+  const i = buf.pos.length / 3;
+  buf.pos.push(p.x, p.y, p.z);
+  buf.nrm.push(n.x, n.y, n.z);
+  buf.cols.push(c.r, c.g, c.b);
+  return i;
+}
+
+// Sweeps a slender 3-sided curved botanical stem along a quadratic Bezier
+function append3DStem(buf, p0, pCtrl, p1, r0, r1, colBase, colTop, segs = 4) {
+  const radial = 3;
+  const baseV = buf.pos.length / 3;
+  const p = new THREE.Vector3();
+  const tan = new THREE.Vector3();
+  const right = new THREE.Vector3();
+  const fwd = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  const vPos = new THREE.Vector3();
+  const c = new THREE.Color();
+  const up = new THREE.Vector3(0, 1, 0);
+  const alt = new THREE.Vector3(1, 0, 0);
+
+  for (let s = 0; s <= segs; s++) {
+    const t = s / segs;
+    const omt = 1 - t;
+    p.set(
+      omt * omt * p0.x + 2 * omt * t * pCtrl.x + t * t * p1.x,
+      omt * omt * p0.y + 2 * omt * t * pCtrl.y + t * t * p1.y,
+      omt * omt * p0.z + 2 * omt * t * pCtrl.z + t * t * p1.z
+    );
+    tan.set(
+      2 * omt * (pCtrl.x - p0.x) + 2 * t * (p1.x - pCtrl.x),
+      2 * omt * (pCtrl.y - p0.y) + 2 * t * (p1.y - pCtrl.y),
+      2 * omt * (pCtrl.z - p0.z) + 2 * t * (p1.z - pCtrl.z)
+    ).normalize();
+
+    const ref = Math.abs(tan.y) > 0.92 ? alt : up;
+    right.crossVectors(ref, tan).normalize();
+    fwd.crossVectors(tan, right).normalize();
+
+    const r = THREE.MathUtils.lerp(r0, r1, t);
+    c.copy(colBase).lerp(colTop, t);
+
+    for (let k = 0; k < radial; k++) {
+      const a = (k / radial) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      n.set(
+        right.x * ca + fwd.x * sa,
+        right.y * ca + fwd.y * sa,
+        right.z * ca + fwd.z * sa
+      ).normalize();
+      vPos.copy(p).addScaledVector(n, r);
+      pushVert(buf, vPos, n, c);
+    }
+  }
+
+  for (let s = 0; s < segs; s++) {
+    const rA = baseV + s * radial;
+    const rB = rA + radial;
+    for (let k = 0; k < radial; k++) {
+      const k1 = (k + 1) % radial;
+      buf.idx.push(rA + k, rB + k, rA + k1, rA + k1, rB + k, rB + k1);
+    }
+  }
+}
+
+// Appends a true 3D dihedral V-folded & arched pointed botanical leaf blade (4 tris)
+function append3DFoldedLeaf(buf, origin, dir, upHint, len, halfWid, fold, arch, colBase, colTip, domeCenter = null) {
+  const fwd = dir.clone().normalize();
+  const side = new THREE.Vector3().crossVectors(upHint, fwd);
+  if (side.lengthSq() < 1e-5) side.set(1, 0, 0);
+  else side.normalize();
+  const up = new THREE.Vector3().crossVectors(fwd, side).normalize();
+
+  // 6 vertices of a 3D V-creased cambered ovate leaf:
+  // v0: petiole base
+  // v1: midrib spine center (arched upward)
+  // v2: left margin wing (folded down/up for crisp 3D dihedral volume!)
+  // v3: right margin wing
+  // v4: upper midrib shoulder
+  // v5: pointed leaf apex
+  const p0 = origin.clone();
+  const p1 = origin.clone().addScaledVector(fwd, len * 0.42).addScaledVector(up, arch * len);
+  const p2 = origin.clone().addScaledVector(fwd, len * 0.40).addScaledVector(side, -halfWid).addScaledVector(up, (arch - fold) * len);
+  const p3 = origin.clone().addScaledVector(fwd, len * 0.40).addScaledVector(side, halfWid).addScaledVector(up, (arch - fold) * len);
+  const p4 = origin.clone().addScaledVector(fwd, len * 0.74).addScaledVector(up, arch * 0.55 * len);
+  const p5 = origin.clone().addScaledVector(fwd, len).addScaledVector(up, -arch * 0.25 * len);
+
+  const nL = up.clone().addScaledVector(side, -0.42).normalize();
+  const nR = up.clone().addScaledVector(side, 0.42).normalize();
+  const nM = up.clone();
+
+  if (domeCenter) {
+    const domeN = origin.clone().addScaledVector(fwd, len * 0.5).sub(domeCenter);
+    domeN.y = Math.max(0.18, domeN.y * 1.2 + 0.22);
+    domeN.normalize();
+    nL.lerp(domeN, 0.52).normalize();
+    nR.lerp(domeN, 0.52).normalize();
+    nM.lerp(domeN, 0.52).normalize();
+  }
+
+  const cMid = colBase.clone().lerp(colTip, 0.48);
+  const cUpper = colBase.clone().lerp(colTip, 0.78);
+
+  const i0 = pushVert(buf, p0, nM, colBase);
+  const i1 = pushVert(buf, p1, nM, cMid);
+  const i2 = pushVert(buf, p2, nL, cMid);
+  const i3 = pushVert(buf, p3, nR, cMid);
+  const i4 = pushVert(buf, p4, nM, cUpper);
+  const i5 = pushVert(buf, p5, nM, colTip);
+
+  buf.idx.push(
+    i0, i2, i1,
+    i0, i1, i3,
+    i2, i5, i4,
+    i2, i4, i1,
+    i1, i4, i3,
+    i3, i4, i5
+  );
+}
+
+// Appends a plump 3D 5-sided lupine/foxglove bell floret or catkin bud (10 tris)
+function append3DBellFloret(buf, center, axisDir, radius, length, colBase, colTip) {
+  const sides = 5;
+  const ax = axisDir.clone().normalize();
+  const ref = Math.abs(ax.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+  const u = new THREE.Vector3().crossVectors(ref, ax).normalize();
+  const v = new THREE.Vector3().crossVectors(ax, u).normalize();
+
+  const pBase = center.clone().addScaledVector(ax, -length * 0.42);
+  const pTip = center.clone().addScaledVector(ax, length * 0.58);
+  const iBase = pushVert(buf, pBase, ax.clone().negate(), colBase);
+  const iTip = pushVert(buf, pTip, ax, colTip);
+
+  const ringIdx = [];
+  const pRing = new THREE.Vector3();
+  const nRing = new THREE.Vector3();
+  const cMid = colBase.clone().lerp(colTip, 0.58);
+
+  for (let k = 0; k < sides; k++) {
+    const a = (k / sides) * Math.PI * 2;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    nRing.set(
+      u.x * ca + v.x * sa,
+      u.y * ca + v.y * sa,
+      u.z * ca + v.z * sa
+    ).addScaledVector(ax, 0.18).normalize();
+    pRing.copy(center).addScaledVector(u, ca * radius).addScaledVector(v, sa * radius);
+    ringIdx.push(pushVert(buf, pRing, nRing, cMid));
+  }
+
+  for (let k = 0; k < sides; k++) {
+    const k1 = (k + 1) % sides;
+    buf.idx.push(
+      iBase, ringIdx[k1], ringIdx[k],
+      ringIdx[k], ringIdx[k1], iTip
+    );
+  }
+}
+
+// ============================================================================
+// 1. True 3D Pastel-Pink Lupine / Foxglove Raceme Bouquet (`build3DLupineGeo`)
+// ============================================================================
+function build3DLupineGeo(seed, hexLow, hexMid, hexTip) {
+  const rand = localRng(seed);
+  const buf = createBotanicalBuffers();
+
+  const stemBaseCol = new THREE.Color('#3c5618');
+  const stemTopCol = new THREE.Color('#6c8d2d');
+  const leafBaseCol = new THREE.Color('#395216');
+  const leafTipCol = new THREE.Color('#779632');
+
+  const cLow = new THREE.Color(hexLow);
+  const cMid = new THREE.Color(hexMid);
+  const cTip = new THREE.Color(hexTip);
+  const up = new THREE.Vector3(0, 1, 0);
+
+  // Basal rosette of 5 3D lance leaves nestled into the grass
+  for (let l = 0; l < 5; l++) {
+    const a = (l / 5) * Math.PI * 2 + rand() * 0.5;
+    const elev = 0.48 + rand() * 0.28;
+    const dir = new THREE.Vector3(Math.cos(a), elev, Math.sin(a)).normalize();
+    append3DFoldedLeaf(
+      buf,
+      new THREE.Vector3(Math.cos(a) * 0.03, 0.02, Math.sin(a) * 0.03),
+      dir,
+      up,
+      0.34 + rand() * 0.12,
+      0.036,
+      0.08,
+      0.14,
+      leafBaseCol,
+      leafTipCol
+    );
+  }
+
+  // 3 graceful upright flower spike racemes per bouquet instance (rising clearly above tall grass!)
+  const stems = [
+    { ox: -0.05, oz: 0.02,  leanX: -0.07, leanZ: 0.04,  h: 1.18, florets: 20 },
+    { ox: 0.06,  oz: -0.04, leanX: 0.10,  leanZ: -0.05, h: 0.98, florets: 16 },
+    { ox: 0.01,  oz: 0.07,  leanX: 0.03,  leanZ: 0.09,  h: 0.86, florets: 14 },
+  ];
+
+  for (const st of stems) {
+    const p0 = new THREE.Vector3(st.ox, 0, st.oz);
+    const pCtrl = new THREE.Vector3(st.ox + st.leanX * 0.45, st.h * 0.50, st.oz + st.leanZ * 0.45);
+    const p1 = new THREE.Vector3(st.ox + st.leanX, st.h, st.oz + st.leanZ);
+
+    append3DStem(buf, p0, pCtrl, p1, 0.019, 0.007, stemBaseCol, stemTopCol, 4);
+
+    // Spiral raceme of plump 3D pastel-pink bell florets tapering toward the bud tip
+    for (let f = 0; f < st.florets; f++) {
+      const frac = f / (st.florets - 1); // 0 = bottom bell, 1 = top apex bud
+      const tStem = 0.34 + frac * 0.64;
+      const omt = 1 - tStem;
+      const sx = omt * omt * p0.x + 2 * omt * tStem * pCtrl.x + tStem * tStem * p1.x;
+      const sy = omt * omt * p0.y + 2 * omt * tStem * pCtrl.y + tStem * tStem * p1.y;
+      const sz = omt * omt * p0.z + 2 * omt * tStem * pCtrl.z + tStem * tStem * p1.z;
+
+      const az = f * 2.39996 + rand() * 0.25;
+      const cone = 1.0 - 0.62 * Math.pow(frac, 1.12);
+      const outR = (0.056 * cone + 0.012) * (st.h / 1.12);
+      const bellR = (0.048 * cone + 0.015) * (st.h / 1.12);
+      const bellL = bellR * 2.35;
+
+      const center = new THREE.Vector3(
+        sx + Math.cos(az) * outR,
+        sy,
+        sz + Math.sin(az) * outR
+      );
+      const axisDir = new THREE.Vector3(
+        Math.cos(az) * 0.82,
+        THREE.MathUtils.lerp(-0.26, 0.55, frac),
+        Math.sin(az) * 0.82
+      ).normalize();
+
+      const cB = cLow.clone().lerp(cMid, frac * 0.78);
+      const cT = cMid.clone().lerp(cTip, Math.pow(frac, 0.75));
+      cB.offsetHSL((rand() - 0.5) * 0.014, 0, (rand() - 0.5) * 0.03);
+      cT.offsetHSL((rand() - 0.5) * 0.014, 0, (rand() - 0.5) * 0.03);
+
+      append3DBellFloret(buf, center, axisDir, bellR, bellL, cB, cT);
+    }
+  }
+
+  return finalizeBotanicalGeo(buf);
+}
+
+// ============================================================================
+// 2. True 3D 6-Petal Creamy-White Meadow Wildflower Bouquet (`build3DDaisyGeo`)
+// ============================================================================
+function build3DDaisyGeo(seed = 7717) {
+  const rand = localRng(seed);
+  const buf = createBotanicalBuffers();
+
+  const stemBase = new THREE.Color('#3e5919');
+  const stemTop = new THREE.Color('#6e8f2f');
+  const petalBase = new THREE.Color('#e6ead8');
+  const petalTip = new THREE.Color('#fbfcf6');
+  const discBase = new THREE.Color('#c8961e');
+  const discTop = new THREE.Color('#f0ca44');
+  const up = new THREE.Vector3(0, 1, 0);
+
+  // 4 Basal small leaves
+  for (let l = 0; l < 4; l++) {
+    const a = (l / 4) * Math.PI * 2 + 0.4;
+    append3DFoldedLeaf(
+      buf,
+      new THREE.Vector3(0, 0.02, 0),
+      new THREE.Vector3(Math.cos(a), 0.55, Math.sin(a)).normalize(),
+      up,
+      0.22 + rand() * 0.06,
+      0.026,
+      0.06,
+      0.12,
+      stemBase,
+      stemTop
+    );
+  }
+
+  // 4 Slender curved wildflower stems topped with 3D 6-petal cupped blossoms
+  for (let b = 0; b < 4; b++) {
+    const az = (b / 4) * Math.PI * 2 + (rand() - 0.5) * 0.55;
+    const spread = 0.09 + rand() * 0.11;
+    const h = 0.44 + rand() * 0.18;
+    const p0 = new THREE.Vector3(Math.cos(az) * 0.02, 0, Math.sin(az) * 0.02);
+    const pCtrl = new THREE.Vector3(Math.cos(az) * spread * 0.55, h * 0.55, Math.sin(az) * spread * 0.55);
+    const headPos = new THREE.Vector3(Math.cos(az) * spread, h, Math.sin(az) * spread);
+
+    append3DStem(buf, p0, pCtrl, headPos, 0.011, 0.006, stemBase, stemTop, 3);
+
+    // Slight natural tilt toward the sky
+    const headNormal = new THREE.Vector3(Math.cos(az) * 0.22, 0.96, Math.sin(az) * 0.22).normalize();
+    const ref = new THREE.Vector3(1, 0, 0);
+    const tangU = new THREE.Vector3().crossVectors(headNormal, ref).normalize();
+    const tangV = new THREE.Vector3().crossVectors(headNormal, tangU).normalize();
+
+    // Raised 3D golden pollen dome center
+    append3DBellFloret(
+      buf,
+      headPos.clone().addScaledVector(headNormal, 0.008),
+      headNormal,
+      0.024,
+      0.024,
+      discBase,
+      discTop
+    );
+
+    // 6 true 3D cupped creamy-white petals fanning around the golden center
+    const PETALS = 6;
+    const petalLen = 0.064 + rand() * 0.014;
+    for (let k = 0; k < PETALS; k++) {
+      const pa = (k / PETALS) * Math.PI * 2 + b * 0.4;
+      const pDir = tangU.clone().multiplyScalar(Math.cos(pa))
+        .addScaledVector(tangV, Math.sin(pa))
+        .addScaledVector(headNormal, 0.22)
+        .normalize();
+      const origin = headPos.clone().addScaledVector(pDir, 0.016);
+      append3DFoldedLeaf(
+        buf,
+        origin,
+        pDir,
+        headNormal,
+        petalLen,
+        petalLen * 0.34,
+        -0.06,
+        0.10,
+        petalBase,
+        petalTip
+      );
+    }
+  }
+
+  return finalizeBotanicalGeo(buf);
+}
+
+// ============================================================================
+// 3. True 3D Streamside Arching Golden-Catkin Reeds & Sedges
+// ============================================================================
+function build3DCatkinReedGeo(seed = 8831) {
+  const rand = localRng(seed);
+  const buf = createBotanicalBuffers();
+
+  const stalkBase = new THREE.Color('#3b3a1c');
+  const stalkTip = new THREE.Color('#6a7228');
+  const leafBase = new THREE.Color('#4a661e');
+  const leafTip = new THREE.Color('#86a236');
+  const budBase = new THREE.Color('#bfa848');
+  const budTip = new THREE.Color('#eee086');
+  const up = new THREE.Vector3(0, 1, 0);
+
+  for (let s = 0; s < 5; s++) {
+    const az = (s / 5) * Math.PI * 2 + (rand() - 0.5) * 0.45;
+    const reach = 0.36 + rand() * 0.26;
+    const h = 0.78 + rand() * 0.34;
+    const p0 = new THREE.Vector3(Math.cos(az) * 0.03, 0, Math.sin(az) * 0.03);
+    const pCtrl = new THREE.Vector3(Math.cos(az) * reach * 0.42, h * 0.74, Math.sin(az) * reach * 0.42);
+    const p1 = new THREE.Vector3(Math.cos(az) * reach, h * 0.92, Math.sin(az) * reach);
+
+    append3DStem(buf, p0, pCtrl, p1, 0.013, 0.005, stalkBase, stalkTip, 4);
+
+    // Alternating 3D willow-lance leaves on lower/mid stalk
+    for (let k = 0; k < 4; k++) {
+      const t = 0.22 + k * 0.14;
+      const omt = 1 - t;
+      const pos = new THREE.Vector3(
+        omt * omt * p0.x + 2 * omt * t * pCtrl.x + t * t * p1.x,
+        omt * omt * p0.y + 2 * omt * t * pCtrl.y + t * t * p1.y,
+        omt * omt * p0.z + 2 * omt * t * pCtrl.z + t * t * p1.z
+      );
+      const lAz = az + (k % 2 === 0 ? 0.95 : -0.95);
+      const lDir = new THREE.Vector3(Math.cos(lAz), 0.34, Math.sin(lAz)).normalize();
+      append3DFoldedLeaf(buf, pos, lDir, up, 0.18, 0.024, 0.06, 0.10, leafBase, leafTip);
+    }
+
+    // 4 plump 3D golden-ochre catkin buds near the arching tip
+    for (let k = 0; k < 4; k++) {
+      const t = 0.68 + k * 0.10;
+      const omt = 1 - t;
+      const pos = new THREE.Vector3(
+        omt * omt * p0.x + 2 * omt * t * pCtrl.x + t * t * p1.x,
+        omt * omt * p0.y + 2 * omt * t * pCtrl.y + t * t * p1.y,
+        omt * omt * p0.z + 2 * omt * t * pCtrl.z + t * t * p1.z
+      );
+      const tan = new THREE.Vector3(
+        2 * omt * (pCtrl.x - p0.x) + 2 * t * (p1.x - pCtrl.x),
+        2 * omt * (pCtrl.y - p0.y) + 2 * t * (p1.y - pCtrl.y),
+        2 * omt * (pCtrl.z - p0.z) + 2 * t * (p1.z - pCtrl.z)
+      ).normalize();
+      const sideOff = k % 2 === 0 ? 1 : -1;
+      pos.x += -Math.sin(az) * 0.018 * sideOff;
+      pos.z += Math.cos(az) * 0.018 * sideOff;
+      append3DBellFloret(buf, pos, tan, 0.022, 0.072, budBase, budTip);
+    }
+  }
+
+  return finalizeBotanicalGeo(buf);
+}
+
+function build3DSedgeClumpGeo(seed = 9923) {
+  const rand = localRng(seed);
+  const buf = createBotanicalBuffers();
+  const cBase = new THREE.Color('#344e14');
+  const cTip = new THREE.Color('#88a836');
+  const up = new THREE.Vector3(0, 1, 0);
+
+  for (let i = 0; i < 14; i++) {
+    const az = (i / 14) * Math.PI * 2 + (rand() - 0.5) * 0.35;
+    const elev = 0.42 + rand() * 0.52;
+    const dir = new THREE.Vector3(Math.cos(az), elev, Math.sin(az)).normalize();
+    const len = 0.54 + rand() * 0.36;
+    append3DFoldedLeaf(
+      buf,
+      new THREE.Vector3(Math.cos(az) * 0.04, 0.0, Math.sin(az) * 0.04),
+      dir,
+      up,
+      len,
+      0.032,
+      0.10,
+      0.22,
+      cBase,
+      cTip
+    );
+  }
+  return finalizeBotanicalGeo(buf);
+}
+
+// ============================================================================
+// 4. True 3D 180-Leaf Phyllotaxis Botanical Meadow Shrub (`build3DLeafyShrubGeo`)
+//    6 woody dark-umber stems + 180 individual 3D dihedral-folded pointed leaves
+//    across 7 organic sub-rosettes with rich dark-olive interior self-occlusion!
+// ============================================================================
+function build3DLeafyShrubGeo(seed, palette) {
+  const rand = localRng(seed);
+  const buf = createBotanicalBuffers();
+
+  const cCore = new THREE.Color(palette[0]);
+  const cMid = new THREE.Color(palette[1]);
+  const cLit = new THREE.Color(palette[2]);
+  const woodBase = new THREE.Color('#2c2116');
+  const woodTip = new THREE.Color('#473726');
+  const shrubCenter = new THREE.Vector3(0, 0.48, 0);
+  const up = new THREE.Vector3(0, 1, 0);
+
+  // 7 organic sub-cluster nodes forming an irregular Cozy Country leafy bush mound
+  const subClusters = [
+    { x: 0.0, y: 0.62, z: 0.0, r: 0.44, leaves: 30 },
+  ];
+  for (let b = 0; b < 6; b++) {
+    const az = (b / 6) * Math.PI * 2 + (rand() - 0.5) * 0.42;
+    const dist = 0.36 + rand() * 0.16;
+    const hy = 0.36 + (b % 2) * 0.14 + rand() * 0.10;
+    const pEnd = new THREE.Vector3(Math.cos(az) * dist, hy, Math.sin(az) * dist);
+    const pCtrl = new THREE.Vector3(Math.cos(az) * dist * 0.55, hy * 0.48, Math.sin(az) * dist * 0.55);
+
+    append3DStem(buf, new THREE.Vector3(0, 0.02, 0), pCtrl, pEnd, 0.024, 0.010, woodBase, woodTip, 3);
+    subClusters.push({
+      x: pEnd.x,
+      y: pEnd.y + 0.04,
+      z: pEnd.z,
+      r: 0.36 + rand() * 0.08,
+      leaves: 25,
+    });
+  }
+
+  const cLeafBase = new THREE.Color();
+  const cLeafTip = new THREE.Color();
+
+  for (let ci = 0; ci < subClusters.length; ci++) {
+    const cl = subClusters[ci];
+    for (let k = 0; k < cl.leaves; k++) {
+      const u = (k + 0.5) / cl.leaves;
+      const ySph = 1.0 - u * 1.72;
+      const rH = Math.sqrt(Math.max(0.05, 1.0 - ySph * ySph));
+      const th = k * 2.39996 + ci * 1.9 + (rand() - 0.5) * 0.32;
+
+      const shell = 0.32 + 0.68 * Math.pow(rand(), 0.62);
+      const out = new THREE.Vector3(Math.cos(th) * rH, ySph, Math.sin(th) * rH).normalize();
+      const origin = new THREE.Vector3(
+        cl.x + out.x * cl.r * shell * 0.85,
+        Math.max(0.06, cl.y + out.y * cl.r * shell * 0.78),
+        cl.z + out.z * cl.r * shell * 0.85
+      );
+
+      const leafDir = out.clone();
+      leafDir.x += (rand() - 0.5) * 0.55;
+      leafDir.y = THREE.MathUtils.clamp(leafDir.y + 0.18 + (rand() - 0.5) * 0.45, -0.35, 0.92);
+      leafDir.z += (rand() - 0.5) * 0.55;
+      leafDir.normalize();
+
+      const distFromCore = origin.distanceTo(shrubCenter);
+      const exposure = THREE.MathUtils.clamp((distFromCore - 0.20) / 0.58 + origin.y * 0.32, 0, 1);
+
+      cLeafBase.copy(cCore).lerp(cMid, exposure * 0.75);
+      cLeafTip.copy(cMid).lerp(cLit, Math.pow(exposure, 0.80));
+      cLeafTip.offsetHSL((rand() - 0.5) * 0.018, 0, (rand() - 0.5) * 0.04);
+
+      const leafLen = (0.15 + rand() * 0.08) * (1.08 - exposure * 0.16);
+      append3DFoldedLeaf(
+        buf,
+        origin,
+        leafDir,
+        up,
+        leafLen,
+        leafLen * (0.36 + rand() * 0.08),
+        0.08,
+        0.13,
+        cLeafBase,
+        cLeafTip,
+        shrubCenter
+      );
+    }
+  }
+
+  return finalizeBotanicalGeo(buf);
+}
+
+// ============================================================================
+// Main Foliage Streaming Layer (`createFoliage`)
+// ============================================================================
 export function createFoliage(scene) {
   const dummy = new THREE.Object3D();
 
@@ -37,10 +584,10 @@ export function createFoliage(scene) {
     const bl = Math.hypot(bx, bz) || 1;
     const hw = halfWidthAt(t);
     const lvl = levelAt(t);
-    for (let off = hw; off < hw + 15.0; off += 0.4) {
+    for (let off = Math.max(2.0, hw - 1.5); off < hw + 15.0; off += 0.35) {
       const x = p.x + (bx / bl) * off * side;
       const z = p.z + (bz / bl) * off * side;
-      if (terrainHeight(x, z) > lvl + 0.12) {
+      if (terrainHeight(x, z) > lvl + 0.06) {
         const o = off + extra;
         return { x: p.x + (bx / bl) * o * side, z: p.z + (bz / bl) * o * side };
       }
@@ -72,49 +619,39 @@ export function createFoliage(scene) {
     }
   }
 
-  // --- 1. Bank garden: blossom bushes + overhanging sedge ---
-  const garden = (() => {
+  // Shared helper for crisp 3D vertex-colored botanical materials
+  function make3DBotanicalMat({ windStrength = 0.16, windFreq = 1.85, heightFactor = 0.45 } = {}) {
+    const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      side: THREE.DoubleSide,
+      roughness: 0.92,
+      metalness: 0.0,
+    });
+    applyWind(mat, { strength: windStrength, freq: windFreq, heightFactor });
+    keepAuthoredNormals(mat);
+    return mat;
+  }
+
+  // --- 1. 3D Streamside Golden-Catkin Reeds & V-Channel Sedges ---
+  const bankReeds = (() => {
     const species = [
-      { tex: makeFlowerBushTexture('#c8448a'), geo: bushCards(), s: [0.42, 0.76], bush: true },
-      { tex: makeFlowerBushTexture('#8254c4'), geo: bushCards(), s: [0.40, 0.72], bush: true },
-      { tex: makeFlowerBushTexture('#d86294'), geo: bushCards(), s: [0.38, 0.68], bush: true },
-      { tex: makeSedgeTexture(), geo: starCards(1.9, 1.55, 3), s: [0.82, 1.55], bush: false },
+      { geo: build3DCatkinReedGeo(8831), mat: make3DBotanicalMat({ windStrength: 0.22, windFreq: 1.85, heightFactor: 0.50 }), s: [0.85, 1.35] },
+      { geo: build3DSedgeClumpGeo(9923), mat: make3DBotanicalMat({ windStrength: 0.20, windFreq: 1.95, heightFactor: 0.55 }), s: [0.85, 1.38] },
     ];
-    for (const sp of species) {
-      sp.mat = new THREE.MeshStandardMaterial({
-        map: sp.tex.map,
-        alphaMap: sp.tex.alphaMap,
-        vertexColors: true,
-        alphaTest: 0.42,
-        alphaToCoverage: true,
-        side: THREE.DoubleSide,
-        roughness: 0.94,
-      });
-      applyWind(sp.mat, { strength: sp.bush ? 0.09 : 0.20, freq: 1.7, heightFactor: 0.4 });
-      keepAuthoredNormals(sp.mat);
-      if (sp.bush) {
-        sp.depthMat = new THREE.MeshDepthMaterial({
-          depthPacking: THREE.RGBADepthPacking,
-          alphaMap: sp.tex.alphaMap,
-          alphaTest: 0.46,
-        });
-      }
-    }
 
     function build(cell, out) {
       const placements = species.map(() => []);
-      overSpans(cell, RATE.gardenClusters, (t) => {
+      overSpans(cell, RATE.reedClusters, (t) => {
         const side = Math.random() < 0.5 ? 1 : -1;
-        const si = Math.random() < 0.45 ? 3 : (Math.random() * 3) | 0;
-        const centre = bankPoint(t, side, si === 3 ? Math.random() * 0.8 : 0.6 + Math.random() * 2.2);
+        const si = Math.random() < 0.58 ? 0 : 1;
+        const centre = bankPoint(t, side, Math.random() * 1.1);
         if (!centre) return;
-        const n = 2 + ((Math.random() * 3) | 0);
+        const n = 2 + ((Math.random() * 4) | 0);
         for (let k = 0; k < n; k++) {
-          const x = centre.x + (Math.random() - 0.5) * 3.2;
-          const z = centre.z + (Math.random() - 0.5) * 3.2;
+          const x = centre.x + (Math.random() - 0.5) * 2.5;
+          const z = centre.z + (Math.random() - 0.5) * 2.5;
           const h = terrainHeight(x, z);
-          if (h < levelAt(streamAt(x, z).t) + 0.1) continue;
-          if (inWater(x, z, 0.1)) continue;
+          if (h < levelAt(streamAt(x, z).t) + 0.02) continue;
           placements[si].push({ x, z, h });
         }
       });
@@ -123,16 +660,13 @@ export function createFoliage(scene) {
         const list = placements[si];
         if (!list.length) return;
         const mesh = new THREE.InstancedMesh(sp.geo, sp.mat, list.length);
+        mesh.castShadow = true;
         mesh.receiveShadow = true;
-        if (sp.bush) {
-          mesh.castShadow = true;
-          mesh.customDepthMaterial = sp.depthMat;
-        }
         list.forEach((f, i) => {
           const s = sp.s[0] + Math.random() * (sp.s[1] - sp.s[0]);
-          dummy.position.set(f.x, f.h - (sp.bush ? 0.16 : 0.08), f.z);
-          dummy.rotation.set((Math.random() - 0.5) * 0.14, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.14);
-          dummy.scale.set(s, s * (0.86 + Math.random() * 0.28), s);
+          dummy.position.set(f.x, f.h - 0.05, f.z);
+          dummy.rotation.set((Math.random() - 0.5) * 0.16, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.16);
+          dummy.scale.set(s, s * (0.90 + Math.random() * 0.25), s);
           dummy.updateMatrix();
           mesh.setMatrixAt(i, dummy.matrix);
         });
@@ -146,57 +680,59 @@ export function createFoliage(scene) {
     return { build, materials: species.map((s) => s.mat) };
   })();
 
-  // --- 2. Lupine blossom spikes (3-plane star fan with root AO) ---
+  // --- 2. 3D Cozy Country Pastel Pink-Lavender Lupine Raceme Drifts ---
   const spikes = (() => {
+    const mat = make3DBotanicalMat({ windStrength: 0.20, windFreq: 2.0, heightFactor: 0.52 });
     const variants = [
-      makeFlowerSpikeTexture('#6d48a0', '#cfa0e2'),
-      makeFlowerSpikeTexture('#ac528a', '#ecb6d2'),
-    ].map((tex) => {
-      const geo = starCards(0.95, 2.05, 3);
-      const mat = new THREE.MeshStandardMaterial({
-        map: tex.map,
-        alphaMap: tex.alphaMap,
-        vertexColors: true,
-        alphaTest: 0.42,
-        alphaToCoverage: true,
-        side: THREE.DoubleSide,
-        roughness: 0.9,
-      });
-      applyWind(mat, { strength: 0.22, freq: 2.0, heightFactor: 0.48 });
-      keepAuthoredNormals(mat);
-      return { geo, mat };
-    });
+      { geo: build3DLupineGeo(4101, '#b6629c', '#ef9fd6', '#fff0fa'), mat },
+      { geo: build3DLupineGeo(5203, '#c670ab', '#f6aee0', '#fff4fb'), mat },
+    ];
 
     function build(cell, out) {
-      for (const v of variants) {
-        const positions = [];
-        overSpans(cell, RATE.spikeClusters, (t) => {
-          const p = streamCurve.getPointAt(t);
-          const tan = streamCurve.getTangentAt(t);
-          const bx = -tan.z, bz = tan.x;
-          const bl = Math.hypot(bx, bz) || 1;
-          const side = Math.random() < 0.5 ? 1 : -1;
-          const off = halfWidthAt(t) + 2 + Math.random() * 6.5;
-          const cx = p.x + (bx / bl) * off * side;
-          const cz = p.z + (bz / bl) * off * side;
-          const n = 6 + ((Math.random() * 10) | 0);
-          for (let k = 0; k < n; k++) {
-            const x = cx + (Math.random() - 0.5) * 7;
-            const z = cz + (Math.random() - 0.5) * 7;
-            const h = terrainHeight(x, z);
-            if (h < levelAt(streamAt(x, z).t) + 0.4) continue;
-            if (inWater(x, z, 0.3)) continue;
-            positions.push({ x, z, h });
-          }
-        });
-        if (!positions.length) continue;
+      const buckets = variants.map(() => []);
+
+      overSpans(cell, RATE.spikeDrifts, (t) => {
+        const p = streamCurve.getPointAt(t);
+        const tan = streamCurve.getTangentAt(t);
+        const bx = -tan.z, bz = tan.x;
+        const bl = Math.hypot(bx, bz) || 1;
+        const side = Math.random() < 0.5 ? 1 : -1;
+        const off = halfWidthAt(t) + 1.0 + Math.random() * 14.5;
+        const cx = p.x + (bx / bl) * off * side;
+        const cz = p.z + (bz / bl) * off * side;
+
+        const driftAng = Math.atan2(tan.z, tan.x) + (Math.random() - 0.5) * 0.75;
+        const dx = Math.cos(driftAng), dz = Math.sin(driftAng);
+        const driftLen = 5.5 + Math.random() * 8.0;
+        const driftWid = 2.2 + Math.random() * 3.4;
+        const n = 28 + ((Math.random() * 26) | 0);
+        const vPrimary = Math.random() < 0.55 ? 0 : 1;
+
+        for (let k = 0; k < n; k++) {
+          const along = (Math.random() - 0.5) * driftLen;
+          const across = (Math.random() - 0.5) * driftWid;
+          const x = cx + dx * along - dz * across;
+          const z = cz + dz * along + dx * across;
+          if (inStructureFootprint(x, z)) continue;
+          const h = terrainHeight(x, z);
+          if (h < levelAt(streamAt(x, z).t) + 0.12) continue;
+          if (inWater(x, z, -1.4)) continue;
+          const vi = Math.random() < 0.78 ? vPrimary : (1 - vPrimary);
+          buckets[vi].push({ x, z, h });
+        }
+      });
+
+      variants.forEach((v, vi) => {
+        const positions = buckets[vi];
+        if (!positions.length) return;
         const mesh = new THREE.InstancedMesh(v.geo, v.mat, positions.length);
+        mesh.castShadow = true;
         mesh.receiveShadow = true;
         for (let i = 0; i < positions.length; i++) {
           const f = positions[i];
-          const s = 0.68 + Math.random() * 0.58;
-          dummy.position.set(f.x, f.h - 0.12, f.z);
-          dummy.rotation.set((Math.random() - 0.5) * 0.1, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.1);
+          const s = 0.86 + Math.random() * 0.48;
+          dummy.position.set(f.x, f.h - 0.05, f.z);
+          dummy.rotation.set((Math.random() - 0.5) * 0.12, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.12);
           dummy.scale.setScalar(s);
           dummy.updateMatrix();
           mesh.setMatrixAt(i, dummy.matrix);
@@ -205,52 +741,51 @@ export function createFoliage(scene) {
         mesh.computeBoundingSphere();
         scene.add(mesh);
         out.push(mesh);
-      }
+      });
     }
 
-    return { build, materials: variants.map((v) => v.mat) };
+    return { build, materials: [mat] };
   })();
 
-  // --- 3. Meadow wildflowers (stemmed daisies & buttercups rooted in turf) ---
+  // --- 3. 3D 6-Petal Creamy-White Meadow Wildflower Bouquets ---
   const meadow = (() => {
-    const tex = makeMeadowFlowerTexture();
-    const geo = starCards(0.86, 0.78, 3);
-    const mat = new THREE.MeshStandardMaterial({
-      map: tex.map,
-      alphaMap: tex.alphaMap,
-      vertexColors: true,
-      alphaTest: 0.42,
-      alphaToCoverage: true,
-      side: THREE.DoubleSide,
-      roughness: 0.9,
-    });
-    applyWind(mat, { strength: 0.18, freq: 1.9, heightFactor: 0.55 });
-    keepAuthoredNormals(mat);
+    const geo = build3DDaisyGeo(7717);
+    const mat = make3DBotanicalMat({ windStrength: 0.16, windFreq: 1.9, heightFactor: 0.58 });
 
     function build(cell, out) {
       const size = cell.size;
       const x0 = cell.cx - size / 2, z0 = cell.cz - size / 2;
-      const want = RATE.flowerAttempts * size * size;
-      const attempts = Math.floor(want) + (Math.random() < want % 1 ? 1 : 0);
+      const patchCount = Math.round(RATE.whitePatchAttempts * size * size);
       const mats = [];
-      for (let a = 0; a < attempts; a++) {
-        const x = x0 + Math.random() * size;
-        const z = z0 + Math.random() * size;
-        const { d: sd, t } = streamAt(x, z);
+
+      for (let p = 0; p < patchCount; p++) {
+        const px = x0 + Math.random() * size;
+        const pz = z0 + Math.random() * size;
+        const { d: sd, t } = streamAt(px, pz);
         const bankDist = Math.max(0, sd - halfWidthAt(t));
-        const glade = THREE.MathUtils.clamp(1.36 - woodlandDensity(x, z) * 0.70, 0.28, 1.0);
-        const keep = Math.max(THREE.MathUtils.clamp(1.45 - bankDist / 52, 0, 1), 0.24 + 0.50 * glade);
-        if (Math.random() > keep) continue;
-        const h = terrainHeight(x, z);
-        if (h < levelAt(t) + 0.35) continue;
-        if (inWater(x, z, 0.3)) continue;
-        // Rooted right at ground height (stems grow up from y=0 in new 256px texture!)
-        dummy.position.set(x, h - 0.06, z);
-        dummy.rotation.set(0, Math.random() * Math.PI * 2, 0);
-        dummy.scale.setScalar(0.68 + Math.random() * 0.68);
-        dummy.updateMatrix();
-        mats.push(dummy.matrix.clone());
+        if (bankDist < 2.2) continue;
+        const glade = THREE.MathUtils.clamp(1.32 - woodlandDensity(px, pz) * 0.62, 0.28, 1.0);
+        if (Math.random() > glade * 0.88) continue;
+
+        const count = 7 + ((Math.random() * 11) | 0);
+        const spread = 2.5 + Math.random() * 3.8;
+        for (let k = 0; k < count; k++) {
+          const a = Math.random() * Math.PI * 2;
+          const r = Math.sqrt(Math.random()) * spread;
+          const x = px + Math.cos(a) * r;
+          const z = pz + Math.sin(a) * r;
+          if (inStructureFootprint(x, z)) continue;
+          const h = terrainHeight(x, z);
+          if (h < levelAt(t) + 0.22 || inWater(x, z, 0.1)) continue;
+
+          dummy.position.set(x, h - 0.04, z);
+          dummy.rotation.set((Math.random() - 0.5) * 0.10, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.10);
+          dummy.scale.setScalar(0.56 + Math.random() * 0.34);
+          dummy.updateMatrix();
+          mats.push(dummy.matrix.clone());
+        }
       }
+
       if (!mats.length) return;
       const mesh = new THREE.InstancedMesh(geo, mat, mats.length);
       mesh.receiveShadow = true;
@@ -264,115 +799,89 @@ export function createFoliage(scene) {
     return { build, materials: [mat] };
   })();
 
-  // --- 4. Woodland understory shrub mounds ---
+  // --- 4. True 3D 180-Leaf Phyllotaxis Meadow Shrubs (Deep Olive & Sunlit Chartreuse) ---
   const bushes = (() => {
-    const leafTex = makeLeafFillTexture(['#547228', '#75933a', '#9bb650']);
-    const blobMat = new THREE.MeshStandardMaterial({
-      map: leafTex,
-      roughness: 0.95,
-    });
-    applyWind(blobMat, { strength: 0.07, freq: 1.4, heightFactor: 0.3 });
-    const BLOBS = 5;
-    const blobGeo = makeBlobGeo();
-
-    const mTex = makeMeadowFlowerTexture();
-    const flowerMat = new THREE.MeshStandardMaterial({
-      map: mTex.map,
-      alphaMap: mTex.alphaMap,
-      vertexColors: true,
-      alphaTest: 0.42,
-      alphaToCoverage: true,
-      side: THREE.DoubleSide,
-      roughness: 0.9,
-    });
-    applyWind(flowerMat, { strength: 0.14, freq: 1.9, heightFactor: 0.55 });
-    keepAuthoredNormals(flowerMat);
-    const FLOWERS = 3;
-    const flowerGeo = starCards(0.55, 0.52, 2);
-    const col = new THREE.Color();
+    const mat = make3DBotanicalMat({ windStrength: 0.07, windFreq: 1.45, heightFactor: 0.35 });
+    const variants = [
+      // Deep lush forest-olive foreground & streamside shrubs
+      { geo: build3DLeafyShrubGeo(3109, ['#1d300a', '#48681c', '#7ea030']), mat },
+      // Sunlit golden-chartreuse hillside shrubs
+      { geo: build3DLeafyShrubGeo(6217, ['#314612', '#6b8626', '#adbc42']), mat },
+    ];
 
     function build(cell, out) {
       const size = cell.size;
       const x0 = cell.cx - size / 2, z0 = cell.cz - size / 2;
-      const want = RATE.bushAttempts * size * size;
-      const attempts = Math.floor(want) + (Math.random() < want % 1 ? 1 : 0);
-      const spots = [];
+      const attempts = Math.round(RATE.bushAttempts * size * size);
+      const buckets = variants.map(() => []);
+
       for (let a = 0; a < attempts; a++) {
         const x = x0 + Math.random() * size;
         const z = z0 + Math.random() * size;
         const { d: sd, t } = streamAt(x, z);
         const bankDist = sd - halfWidthAt(t);
-        if (bankDist < 1.2) continue;
-        const bushKeep = bankDist < 65
-          ? 1.0
-          : THREE.MathUtils.clamp(0.30 + 0.52 * woodlandDensity(x, z), 0.34, 0.92);
+        if (bankDist < 0.8) continue;
+
+        const bushKeep = bankDist < 52
+          ? 0.96
+          : THREE.MathUtils.clamp(0.35 + 0.50 * woodlandDensity(x, z), 0.35, 0.88);
         if (Math.random() > bushKeep) continue;
+
         const h = terrainHeight(x, z);
-        if (h < levelAt(t) + 0.4) continue;
-        if (inWater(x, z, 0.9)) continue;
-        spots.push({ x, z, h, s: 0.6 + Math.random() * 0.85 });
-      }
-      if (!spots.length) return;
+        if (h < levelAt(t) + 0.16 || inWater(x, z, -0.6)) continue;
 
-      const blobs = new THREE.InstancedMesh(blobGeo, blobMat, spots.length * BLOBS);
-      blobs.castShadow = true;
-      blobs.receiveShadow = true;
-      let bi = 0;
-      for (const f of spots) {
-        for (let i = 0; i < BLOBS; i++) {
-          const a = (i / BLOBS) * Math.PI * 2 + Math.random();
-          const r = (i === 0 ? 0 : 0.52 + Math.random() * 0.34) * f.s;
-          dummy.position.set(
-            f.x + Math.cos(a) * r,
-            f.h + (0.22 + Math.random() * 0.14) * f.s,
-            f.z + Math.sin(a) * r
-          );
-          dummy.rotation.set((Math.random() - 0.5) * 0.4, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.4);
-          const k = (0.88 + Math.random() * 0.48) * f.s;
-          dummy.scale.set(k, k * 0.58, k);
-          dummy.updateMatrix();
-          blobs.setMatrixAt(bi, dummy.matrix);
-          col.setHSL(0.22 + Math.random() * 0.05, 0.34 + Math.random() * 0.12, 0.52 + Math.random() * 0.14);
-          blobs.setColorAt(bi, col);
-          bi++;
+        const clumpN = Math.random() < 0.48 ? (2 + ((Math.random() * 2) | 0)) : 1;
+        const vi = Math.random() < 0.54 ? 0 : 1;
+        for (let c = 0; c < clumpN; c++) {
+          const cx = x + (c === 0 ? 0 : (Math.random() - 0.5) * 2.3);
+          const cz = z + (c === 0 ? 0 : (Math.random() - 0.5) * 2.3);
+          if (inStructureFootprint(cx, cz)) continue;
+          const ch = c === 0 ? h : terrainHeight(cx, cz);
+          if (ch < levelAt(t) + 0.15) continue;
+          buckets[vi].push({
+            x: cx,
+            z: cz,
+            h: ch,
+            s: (0.78 + Math.random() * 0.72) * (c === 0 ? 1.0 : 0.80),
+          });
         }
       }
-      blobs.instanceMatrix.needsUpdate = true;
-      if (blobs.instanceColor) blobs.instanceColor.needsUpdate = true;
-      blobs.computeBoundingSphere();
-      scene.add(blobs);
-      out.push(blobs);
 
-      const flowers = new THREE.InstancedMesh(flowerGeo, flowerMat, spots.length * FLOWERS);
-      flowers.receiveShadow = true;
-      let fi = 0;
-      for (const f of spots) {
-        for (let i = 0; i < FLOWERS; i++) {
-          const a = Math.random() * Math.PI * 2;
-          const r = Math.random() * 0.46 * f.s;
-          dummy.position.set(
-            f.x + Math.cos(a) * r,
-            f.h + (0.36 + Math.random() * 0.18) * f.s,
-            f.z + Math.sin(a) * r
+      variants.forEach((v, vi) => {
+        const list = buckets[vi];
+        if (!list.length) return;
+        const mesh = new THREE.InstancedMesh(v.geo, v.mat, list.length);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+
+        for (let i = 0; i < list.length; i++) {
+          const f = list[i];
+          dummy.position.set(f.x, f.h - 0.08, f.z);
+          dummy.rotation.set(
+            (Math.random() - 0.5) * 0.10,
+            Math.random() * Math.PI * 2,
+            (Math.random() - 0.5) * 0.10
           );
-          dummy.rotation.set(0, Math.random() * Math.PI, 0);
-          dummy.scale.setScalar((0.52 + Math.random() * 0.36) * f.s);
+          dummy.scale.set(
+            f.s * (0.96 + Math.random() * 0.24),
+            f.s * (0.82 + Math.random() * 0.24),
+            f.s * (0.96 + Math.random() * 0.24)
+          );
           dummy.updateMatrix();
-          flowers.setMatrixAt(fi, dummy.matrix);
-          fi++;
+          mesh.setMatrixAt(i, dummy.matrix);
         }
-      }
-      flowers.instanceMatrix.needsUpdate = true;
-      flowers.computeBoundingSphere();
-      scene.add(flowers);
-      out.push(flowers);
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.computeBoundingSphere();
+        scene.add(mesh);
+        out.push(mesh);
+      });
     }
 
-    return { build, materials: [blobMat, flowerMat] };
+    return { build, materials: [mat] };
   })();
 
-  const sections = [garden, spikes, meadow, bushes];
-  const allMaterials = sections.flatMap((s) => s.materials);
+  const sections = [bankReeds, spikes, meadow, bushes];
+  const allMaterials = [...new Set(sections.flatMap((s) => s.materials))];
   for (const m of allMaterials) m.userData.isFoliage = true;
 
   return {
@@ -394,65 +903,4 @@ export function createFoliage(scene) {
       },
     },
   };
-}
-
-// Star-fanned curved botanical cards with baked root-to-tip vertex AO (`0.54 -> 1.04`)
-function starCards(w, h, count = 3) {
-  const parts = [];
-  for (let i = 0; i < count; i++) {
-    const card = new THREE.PlaneGeometry(w, h, 1, 2);
-    card.translate(0, h / 2, 0);
-    // Gentle outward botanical arch
-    const pos = card.attributes.position;
-    const cols = new Float32Array(pos.count * 3);
-    for (let k = 0; k < pos.count; k++) {
-      const yFrac = THREE.MathUtils.clamp(pos.getY(k) / h, 0, 1);
-      pos.setZ(k, pos.getZ(k) + Math.sin(yFrac * Math.PI) * w * 0.08);
-      const ao = THREE.MathUtils.lerp(0.54, 1.04, Math.pow(yFrac, 0.75));
-      cols[k * 3] = ao * 0.96;
-      cols[k * 3 + 1] = ao;
-      cols[k * 3 + 2] = ao * 0.94;
-    }
-    card.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-    card.rotateY((i / count) * Math.PI);
-    parts.push(card);
-  }
-  const g = mergeGeometries(parts, false);
-  const nrm = g.attributes.normal;
-  const v = new THREE.Vector3();
-  for (let k = 0; k < nrm.count; k++) {
-    v.set(nrm.getX(k) * 0.35, 0.92, nrm.getZ(k) * 0.35).normalize();
-    nrm.setXYZ(k, v.x, v.y, v.z);
-  }
-  return g;
-}
-
-function bushCards() {
-  const parts = [];
-  for (let i = 0; i < 10; i++) {
-    const s = 1.55 + Math.random() * 1.15;
-    const card = new THREE.PlaneGeometry(s, s);
-    card.rotateX(-Math.PI / 2 + (Math.random() - 0.5) * 1.05);
-    card.rotateY(Math.random() * Math.PI);
-    card.rotateZ((Math.random() - 0.5) * 0.45);
-    const px = (Math.random() - 0.5) * 2.1;
-    const py = 0.48 + Math.random() * 1.25;
-    const pz = (Math.random() - 0.5) * 2.1;
-    card.translate(px, py, pz);
-
-    const pos = card.attributes.position;
-    const cols = new Float32Array(pos.count * 3);
-    const out = new THREE.Vector3(px, py + 0.65, pz).normalize();
-    const n = card.attributes.normal;
-    for (let k = 0; k < n.count; k++) {
-      n.setXYZ(k, out.x, out.y, out.z);
-      const ao = THREE.MathUtils.clamp(0.58 + 0.44 * (pos.getY(k) / 2.1), 0.55, 1.04);
-      cols[k * 3] = ao;
-      cols[k * 3 + 1] = ao;
-      cols[k * 3 + 2] = ao;
-    }
-    card.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-    parts.push(card);
-  }
-  return mergeGeometries(parts, false);
 }

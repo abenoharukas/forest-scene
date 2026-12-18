@@ -1,20 +1,17 @@
 import * as THREE from 'three';
 import { terrainHeight, woodlandDensity } from './terrain.js';
-import { streamAt, levelAt, halfWidthAt, streamCurve, inWater, HOME_T } from './streamPath.js';
+import { streamAt, levelAt, halfWidthAt, streamCurve, inWater, originalT } from './streamPath.js';
 
 // ============================================================================
-// WILD Authentic Beer-Lambert Watercolor Woodland Baker & GLSL Optical Library
-// (`src/forestBake.js`)
-// Provides:
-//   1. Canopy Deep Opacity (`uDeepSunMap`) & Ground Sky/Contact AO (`uGroundBakeMap`)
-//   2. Four-season continuous state (`uSeason = vec4(spring, summer, autumn, winter)`)
-//   3. Shared GLSL Beer-Lambert Subtractive Pigment Optics (`d = -log(rgb)/k`,
-//      `trans = exp(-absb)`), 3D Blotch Seeing (`fg`), Constant-Line-Integral
-//      Brush Marks & Edge Pooling (`wo`/`oh`), Step-5 Flattened Wash Melt &
-//      Coffee-Stain Tide Rings (`Zh`), and Anisotropic Pooled Snow Drift (`nh`).
+// Cozy Country Pastoral Woodland Baker & Shared GLSL Library (`src/forestBake.js`)
+//   - Crystal-clear foreground & midground (`0m–180m` zero milky haze!) so
+//     hilltop trees retain full rich dark-olive & pine-green contrast against
+//     the blue sky just like Cozy Country!
+//   - Keeps tall conifers on upper ridges (`bankDist > 16m`) so streamside and
+//     foreground meadow trees are graceful golden-chartreuse broadleaves.
 // ============================================================================
 
-export const TREE_CELL = 9.2;
+export const TREE_CELL = 11.2;
 export const REFRACT_LAYER = 1;
 
 const SUN_TEX_SIZE = 256;
@@ -27,83 +24,83 @@ export const SPECIES_META = {
   spruce: {
     tier: 'near',
     conifer: true,
-    crownBase: 1.0,
-    crownTop: 15.6,
-    radius: 3.8,
-    leafDensity: 1.15,
-    trunkR: 0.28,
+    crownBase: 2.2,
+    crownTop: 14.4,
+    radius: 3.3,
+    leafDensity: 1.05,
+    trunkR: 0.16,
   },
   tallSpruce: {
     tier: 'near',
     conifer: true,
-    crownBase: 1.2,
-    crownTop: 19.2,
-    radius: 4.3,
-    leafDensity: 1.20,
-    trunkR: 0.34,
+    crownBase: 2.6,
+    crownTop: 17.8,
+    radius: 3.8,
+    leafDensity: 1.10,
+    trunkR: 0.20,
   },
   beech: {
     tier: 'near',
     conifer: false,
-    crownBase: 3.2,
-    crownTop: 13.4,
-    radius: 4.1,
-    leafDensity: 1.05,
-    trunkR: 0.34,
+    crownBase: 1.55,
+    crownTop: 8.6,
+    radius: 3.15,
+    leafDensity: 1.0,
+    trunkR: 0.11,
   },
   ginkgo: {
     tier: 'near',
     conifer: false,
-    crownBase: 2.8,
-    crownTop: 12.2,
-    radius: 3.5,
+    crownBase: 1.45,
+    crownTop: 8.2,
+    radius: 2.85,
     leafDensity: 0.96,
-    trunkR: 0.30,
+    trunkR: 0.10,
   },
   mapleOrange: {
     tier: 'near',
     conifer: false,
-    crownBase: 2.6,
-    crownTop: 11.2,
-    radius: 3.6,
-    leafDensity: 1.0,
-    trunkR: 0.28,
+    crownBase: 1.40,
+    crownTop: 7.8,
+    radius: 2.95,
+    leafDensity: 0.98,
+    trunkR: 0.095,
   },
   sapling: {
     tier: 'near',
-    conifer: true,
-    crownBase: 0.6,
-    crownTop: 7.4,
-    radius: 2.2,
-    leafDensity: 0.95,
-    trunkR: 0.16,
+    conifer: false,
+    crownBase: 1.10,
+    crownTop: 5.5,
+    radius: 2.15,
+    leafDensity: 0.90,
+    trunkR: 0.070,
   },
   farSpruce: {
     tier: 'far',
     conifer: true,
-    crownBase: 1.2,
-    crownTop: 17.5,
-    radius: 4.1,
-    leafDensity: 1.12,
-    trunkR: 0.32,
+    crownBase: 2.5,
+    crownTop: 16.8,
+    radius: 3.7,
+    leafDensity: 1.05,
+    trunkR: 0.19,
   },
   farBeech: {
     tier: 'far',
     conifer: false,
-    crownBase: 3.4,
-    crownTop: 14.2,
-    radius: 4.2,
-    leafDensity: 1.02,
-    trunkR: 0.34,
+    crownBase: 1.6,
+    crownTop: 9.0,
+    radius: 3.25,
+    leafDensity: 0.98,
+    trunkR: 0.12,
   },
   farGold: {
     tier: 'far',
     conifer: false,
-    crownBase: 2.9,
-    crownTop: 12.0,
-    radius: 3.6,
+    crownBase: 1.5,
+    crownTop: 8.4,
+    radius: 2.90,
     leafDensity: 0.95,
-    trunkR: 0.30,
+    trunkR: 0.105,
   },
 };
 
@@ -117,9 +114,42 @@ function hash2(gx, gz, salt = 0) {
   return (h >>> 0) / 4294967296;
 }
 
-const camHome = streamCurve.getPointAt(HOME_T);
-const CAM_CLEAR_X = camHome.x - 5.5;
-const CAM_CLEAR_Z = camHome.z + 23.5;
+function lateralPt(tOld, latOffset) {
+  const t = originalT(tOld);
+  const p = streamCurve.getPointAt(t);
+  const tan = streamCurve.getTangentAt(t);
+  const tl = Math.hypot(tan.x, tan.z) || 1;
+  const bx = -tan.z / tl, bz = tan.x / tl;
+  return { x: p.x + bx * latOffset, z: p.z + bz * latOffset, hw: halfWidthAt(t) };
+}
+
+// Barn pasture clearance + preset camera-lens clearance bubbles + hero cascade & ridge trees
+const BARN_PT = (() => {
+  const t = originalT(0.462);
+  return lateralPt(0.462, -(halfWidthAt(t) + 14.8));
+})();
+const HERO_TREES = (() => {
+  const pBroad = lateralPt(0.342, halfWidthAt(originalT(0.342)) + 4.4);
+  const pPine1 = lateralPt(0.398, halfWidthAt(originalT(0.398)) + 17.5);
+  const pPine2 = lateralPt(0.432, halfWidthAt(originalT(0.432)) + 20.5);
+  return [
+    { ...pBroad, species: 'beech', scale: 0.96, rot: 1.15 },
+    { ...pPine1, species: 'tallSpruce', scale: 1.04, rot: 0.45 },
+    { ...pPine2, species: 'spruce', scale: 0.98, rot: 2.15 },
+  ].map((ht) => ({
+    ...ht,
+    gx: Math.floor(ht.x / TREE_CELL),
+    gz: Math.floor(ht.z / TREE_CELL),
+  }));
+})();
+
+const CLEAR_ZONES = [
+  { ...BARN_PT, r: 10.5 },
+  { ...lateralPt(0.282, 3.8), r: 6.5 },
+  { ...lateralPt(0.312, 3.6), r: 5.5 },
+  { ...lateralPt(0.455, -(halfWidthAt(originalT(0.455)) * 0.55)), r: 5.5 },
+  { ...lateralPt(0.455, 13.5), r: 6.2 },
+];
 
 const siteCache = new Map();
 const MAX_SITE_CACHE = 24000;
@@ -129,6 +159,26 @@ export function getRawTreeSite(gx, gz) {
   if (siteCache.has(key)) return siteCache.get(key);
   if (siteCache.size > MAX_SITE_CACHE) siteCache.clear();
 
+  for (let hi = 0; hi < HERO_TREES.length; hi++) {
+    const ht = HERO_TREES[hi];
+    if (gx === ht.gx && gz === ht.gz) {
+      const meta = SPECIES_META[ht.species];
+      const hy = terrainHeight(ht.x, ht.z);
+      const heroSite = {
+        gx, gz, x: ht.x, y: hy, z: ht.z,
+        rot: ht.rot, scale: ht.scale, variant: hi % 3,
+        species: ht.species, tier: 'near', conifer: meta.conifer,
+        crownBase: meta.crownBase * ht.scale,
+        crownTop: meta.crownTop * ht.scale,
+        crownRadius: meta.radius * ht.scale,
+        trunkR: meta.trunkR * ht.scale,
+        leafDensity: meta.leafDensity,
+      };
+      siteCache.set(key, heroSite);
+      return heroSite;
+    }
+  }
+
   const h0 = hash2(gx, gz, 1);
   const h1 = hash2(gx, gz, 2);
   const h2 = hash2(gx, gz, 3);
@@ -136,66 +186,73 @@ export function getRawTreeSite(gx, gz) {
   const h4 = hash2(gx, gz, 5);
   const h5 = hash2(gx, gz, 6);
 
-  const x = (gx + 0.16 + 0.68 * h0) * TREE_CELL;
-  const z = (gz + 0.16 + 0.68 * h1) * TREE_CELL;
+  const x = (gx + 0.14 + 0.72 * h0) * TREE_CELL;
+  const z = (gz + 0.14 + 0.72 * h1) * TREE_CELL;
 
-  const dCam2 = (x - CAM_CLEAR_X) * (x - CAM_CLEAR_X) + (z - CAM_CLEAR_Z) * (z - CAM_CLEAR_Z);
-  if (dCam2 < 14.5 * 14.5) {
-    siteCache.set(key, null);
-    return null;
+  for (let ci = 0; ci < CLEAR_ZONES.length; ci++) {
+    const cz = CLEAR_ZONES[ci];
+    const dx = x - cz.x, dz = z - cz.z;
+    if (dx * dx + dz * dz < cz.r * cz.r) {
+      siteCache.set(key, null);
+      return null;
+    }
   }
 
   const { d: sd, t } = streamAt(x, z);
   const hw = halfWidthAt(t);
   const bankDist = sd - hw;
-  if (bankDist < 3.4) {
+  if (bankDist < 2.2) {
     siteCache.set(key, null);
     return null;
   }
 
   const grove = woodlandDensity(x, z);
-  const bankRamp = THREE.MathUtils.clamp((bankDist - 3.4) / 14.0 + 0.42, 0, 1);
-  const keepProb = bankRamp * THREE.MathUtils.clamp(grove * 0.54, 0.15, 0.76);
+  const bankRamp = THREE.MathUtils.clamp((bankDist - 2.2) / 16.0 + 0.28, 0, 1);
+  const keepProb = bankRamp * THREE.MathUtils.clamp(grove * 0.44, 0.11, 0.60);
   if (h2 > keepProb) {
     siteCache.set(key, null);
     return null;
   }
 
   const y = terrainHeight(x, z);
-  if (y < levelAt(t) + 0.55 || inWater(x, z, 1.8)) {
+  if (y < levelAt(t) + 0.45 || inWater(x, z, 1.4)) {
     siteCache.set(key, null);
     return null;
   }
 
-  const warmWave = 0.5 + 0.5 * Math.sin(x * 0.028 - z * 0.024 + 1.7);
+  // Keep tall dark pines on mid-to-upper ridges (`bankDist > 16m`) so streamside
+  // meadows are graced by Cozy Country's golden-chartreuse broadleaves!
+  const pineAllowed = bankDist > 16.0;
+  const pineBias = pineAllowed ? THREE.MathUtils.clamp((bankDist - 16.0) / 34.0, 0.0, 0.38) : 0.0;
+
   let species;
   let tier;
-  if (h3 < 0.64) {
+  if (h3 < 0.70) {
     tier = 'near';
-    if (h4 < 0.14) {
-      species = 'sapling';
-    } else if (h4 < 0.38) {
-      species = 'spruce';
-    } else if (h4 < 0.58) {
+    if (pineAllowed && h4 < pineBias * 0.52) {
       species = 'tallSpruce';
-    } else if (h4 < 0.76) {
+    } else if (pineAllowed && h4 < pineBias) {
+      species = 'spruce';
+    } else if (h4 < pineBias + 0.16) {
+      species = 'sapling';
+    } else if (h4 < pineBias + 0.54) {
       species = 'beech';
-    } else if (h4 < 0.76 + 0.15 * warmWave) {
+    } else if (h4 < pineBias + 0.80) {
       species = 'ginkgo';
     } else {
       species = 'mapleOrange';
     }
   } else {
     tier = 'far';
-    if (h4 < 0.56) species = 'farSpruce';
-    else if (h4 < 0.84) species = 'farBeech';
+    if (pineAllowed && h4 < 0.36) species = 'farSpruce';
+    else if (h4 < 0.74) species = 'farBeech';
     else species = 'farGold';
   }
 
   const meta = SPECIES_META[species];
-  const scale = (0.86 + h5 * 0.34) * 1.38;
+  const scale = 0.86 + h5 * 0.32;
   const rot = hash2(gx, gz, 7) * Math.PI * 2;
-  const variant = Math.floor(hash2(gx, gz, 8) * 2);
+  const variant = Math.floor(hash2(gx, gz, 8) * 3);
 
   const site = {
     gx,
@@ -219,7 +276,7 @@ export function getRawTreeSite(gx, gz) {
   return site;
 }
 
-export function getNeighborSites(gx, gz, selfX, selfZ, maxDist = 16.0) {
+export function getNeighborSites(gx, gz, selfX, selfZ, maxDist = 14.0) {
   const out = [];
   const rCells = Math.ceil(maxDist / TREE_CELL);
   const maxD2 = maxDist * maxDist;
@@ -251,20 +308,20 @@ export function getTreeCrownClouds(site) {
     const TIERS = 5;
     for (let k = 0; k < TIERS; k++) {
       const frac = k / (TIERS - 1);
-      const cy = site.y + site.crownBase + H * (0.12 + 0.78 * frac);
-      const cr = R * (0.88 - 0.62 * frac);
-      clouds.push({ x: site.x, y: cy, z: site.z, r: Math.max(0.6, cr), density: site.leafDensity });
+      const cy = site.y + site.crownBase + H * (0.10 + 0.80 * frac);
+      const cr = R * (0.85 - 0.58 * frac);
+      clouds.push({ x: site.x, y: cy, z: site.z, r: Math.max(0.55, cr), density: site.leafDensity * 0.90 });
     }
   } else {
     for (let k = 0; k < 5; k++) {
-      const frac = (k + 0.4) / 5;
+      const frac = (k + 0.35) / 5;
       const ang = site.rot + k * 2.39996;
-      const reach = R * 0.48 * Math.sin(Math.PI * Math.pow(frac, 0.75));
+      const reach = R * 0.42 * Math.sin(Math.PI * Math.pow(frac, 0.78));
       clouds.push({
         x: site.x + Math.cos(ang) * reach,
-        y: site.y + site.crownBase + H * (0.28 + 0.60 * frac),
+        y: site.y + site.crownBase + H * (0.22 + 0.66 * frac),
         z: site.z + Math.sin(ang) * reach,
-        r: R * 0.48,
+        r: R * 0.52,
         density: site.leafDensity,
       });
     }
@@ -274,9 +331,6 @@ export function getTreeCrownClouds(site) {
   return clouds;
 }
 
-// ============================================================================
-// Shared WILD Beer-Lambert Optical Density, Wet Wash Melt & Snow Drift GLSL
-// ============================================================================
 export const GLSL_FOREST_BAKE_PARS = /* glsl */ `
   uniform sampler2D uDeepSunMap;
   uniform vec3 uSunBakeOrigin;
@@ -299,7 +353,6 @@ export const GLSL_FOREST_BAKE_PARS = /* glsl */ `
   uniform float uWinterMix;
   uniform vec4 uSeason;
 
-  // ---- Fast 3D Value Noise & Domain-Warped Stain Field (fg / nh / Zh) ----
   float wcHash31(vec3 p) {
     p = fract(p * vec3(0.1031, 0.1030, 0.0973));
     p += dot(p, p.yxz + 33.33);
@@ -333,54 +386,8 @@ export const GLSL_FOREST_BAKE_PARS = /* glsl */ `
          + 0.15 * wcNoise3(p * 4.19 + vec3(8.3, 2.6, 5.7));
   }
 
-  // WILD fg blotchy watercolor threshold: value(x, blotch, soft)
-  float wcWashValue(float x, float blotch, float uneven, float soft) {
-    float w = 0.02 + 0.40 * soft;
-    return smoothstep(0.5 - w, 0.5 + w, x + blotch * uneven);
-  }
-
-  // WILD Beer-Lambert optical absorption density from sRGB palette color:
-  // d = -log(max(srgb, 0.01)) / inkStrength
-  vec3 wcToAbsorb(vec3 srgbCol, float inkStrength) {
-    return -log(max(srgbCol, vec3(0.01))) / max(inkStrength, 0.05);
-  }
-
-  // WILD oh / A1 hue-preserving dark rolloff -> linear transmittance!
-  // Unpainted regions (absb = 0) resolve to 1.0 so post-process sheetAt
-  // displays 100% pure cold-press cotton paper #f5f3f0!
-  vec3 wcAbsorbToLinear(vec3 absb, float saturation, float darkestLog) {
-    vec3 a = max(absb, vec3(0.0));
-    float grey = -log(max(dot(vec3(0.299, 0.587, 0.114), exp(-a)), 1e-4));
-    a = max(mix(vec3(grey), a, saturation), vec3(0.0));
-    a *= darkestLog * (1.0 - exp(-grey / max(darkestLog, 0.05))) / max(grey, 1e-4);
-    vec3 srgbTrans = exp(-a);
-    return pow(clamp(srgbTrans, 0.0, 1.0), vec3(2.2));
-  }
-
-  // WILD wo + oh procedural constant-line-integral brush dab + edge pooling
-  // Returns vec2(strokeBody, edgePoolBoost)
-  vec2 wcSurfaceBrushMark(vec2 strokeUv, float blotch) {
-    vec2 cell = floor(strokeUv);
-    vec2 f = fract(strokeUv) * 2.0 - 1.0;
-    float jitter = wcHash31(vec3(cell, 4.7)) - 0.5;
-    float q = clamp(abs(f.y + jitter * 0.30) * (1.0 + blotch * 0.28), 0.0, 1.2);
-    float mask = 1.0 - smoothstep(0.86, 1.0, q);
-    // Constant-line-integral cross section: 1 / (PI * sqrt(max(1 - q^2, 0.04)))
-    float body = mask / (3.14159 * sqrt(max(1.0 - min(q * q, 0.98), 0.05)));
-    body = clamp(body * 0.76, 0.0, 1.28);
-    // Pigment gradient edge pooling (uEdge = 0.96 in WILD oh)
-    float edgeRim = mask * smoothstep(0.64, 0.90, q);
-    return vec2(mix(0.84, 1.08, body), edgeRim * 0.42);
-  }
-
-  float wcPaperBleed(vec2 p) {
-    return 0.55 * sin(p.x * 0.65 + p.y * 0.48) * cos(p.x * 0.37 - p.y * 0.71)
-         + 0.45 * sin(p.x * 1.85 - p.y * 1.42 + 1.7) * cos(p.y * 1.63 + p.x * 1.15);
-  }
-
   vec3 sampleForestDeepSun(vec3 worldPos) {
-    float bleed = wcPaperBleed(worldPos.xz * 1.15) * 0.42;
-    vec3 rel = (worldPos + vec3(bleed, 0.0, -bleed * 0.8)) - uSunBakeOrigin;
+    vec3 rel = worldPos - uSunBakeOrigin;
     float u = dot(rel, uSunBakeRight) / (2.0 * uSunBakeHalfExtent) + 0.5;
     float v = dot(rel, uSunBakeUp)    / (2.0 * uSunBakeHalfExtent) + 0.5;
     float zSun = dot(rel, uSunBakeDir);
@@ -400,8 +407,8 @@ export const GLSL_FOREST_BAKE_PARS = /* glsl */ `
     float tauLeaf = leafTotal * frac;
     float tauBark = barkTotal * smoothstep(zEntry + 0.6, zEntry - 2.2, zSun);
 
-    float directVis = exp(-tauLeaf * 1.35 - tauBark * 2.8);
-    float transBand = tauLeaf * exp(-tauLeaf * 0.65);
+    float directVis = exp(-tauLeaf * 1.15 - tauBark * 2.4);
+    float transBand = tauLeaf * exp(-tauLeaf * 0.62);
 
     return vec3(
       mix(1.0, directVis, edgeFade),
@@ -424,30 +431,16 @@ export const GLSL_FOREST_BAKE_PARS = /* glsl */ `
     );
   }
 
-  // Clear foreground & midground (0-75m), gentle colorful aerial glaze on far
-  // mountain ridges (NEVER milky white fog over the woodland valley!)
+  // Crystal-clear foreground & midground (0m–180m = ZERO fog!), only very gentle
+  // far-mountain sky-blue aerial tint beyond 180m (never bleaching hilltop trees!)
   vec3 applyForestAirLight(vec3 linearCol, vec3 worldPos, vec2 screenCoord) {
     vec3 toP = worldPos - cameraPosition;
     float dist = length(toP);
-    vec3 rayDir = toP / max(dist, 1e-4);
 
-    float farDist = max(0.0, dist - mix(72.0, 38.0, uWinterMix));
-    float heightAtten = exp(-max(0.0, (worldPos.y + cameraPosition.y) * 0.5) * 0.012);
-    float density = mix(0.0018, 0.0040, uWinterMix) * (0.70 + uAtmoHazeDensity * 55.0);
-    float glaze = clamp(1.0 - exp(-farDist * density * heightAtten), 0.0, mix(0.68, 0.86, uWinterMix));
-
-    float cosSun = max(dot(rayDir, uSunBakeDir), 0.0);
-    // In Spring/Summer/Autumn, fade distant ridges toward rich cerulean/indigo sky mid-top
-    // rather than pale horizon white; in Winter, fade softly into snow-paper sky!
-    vec3 richSky = mix(uAtmoSkyTop, uAtmoSkyMid, 0.58);
-    vec3 winterSky = mix(uAtmoSkyMid, uAtmoSkyBottom, 0.65);
-    vec3 baseHaze = mix(richSky, winterSky, uWinterMix);
-    vec3 paperSky = mix(
-      baseHaze,
-      mix(uAtmoSkyBottom, uAtmoSunColor, 0.25),
-      pow(cosSun, 4.0) * 0.38
-    );
-    return mix(linearCol, paperSky, glaze);
+    float farDist = max(0.0, dist - 180.0);
+    float glaze = clamp(1.0 - exp(-farDist * 0.0011), 0.0, 0.30);
+    vec3 skyTint = mix(uAtmoSkyMid, uAtmoSkyBottom, 0.55);
+    return mix(linearCol, skyTint, glaze);
   }
 `;
 
@@ -499,22 +492,22 @@ export function createForestBake() {
     uSunBakeOrigin: { value: new THREE.Vector3() },
     uSunBakeRight: { value: new THREE.Vector3(1, 0, 0) },
     uSunBakeUp: { value: new THREE.Vector3(0, 1, 0) },
-    uSunBakeDir: { value: new THREE.Vector3(92, 64, 38).normalize() },
+    uSunBakeDir: { value: new THREE.Vector3(68, 104, -74).normalize() },
     uSunBakeHalfExtent: { value: SUN_HALF_EXTENT },
 
     uGroundBakeMap: { value: groundBakeTex },
     uGroundBakeCenter: { value: new THREE.Vector2() },
     uGroundBakeHalfExtent: { value: GROUND_HALF_EXTENT },
 
-    uAtmoSunColor: { value: new THREE.Color('#fffaf0') },
-    uAtmoSkyTop: { value: new THREE.Color('#efede8') },
-    uAtmoSkyMid: { value: new THREE.Color('#f4f2ee') },
-    uAtmoSkyBottom: { value: new THREE.Color('#ffffff') },
-    uAtmoHazeDensity: { value: 0.0055 },
+    uAtmoSunColor: { value: new THREE.Color('#fff6de') },
+    uAtmoSkyTop: { value: new THREE.Color('#5187b4') },
+    uAtmoSkyMid: { value: new THREE.Color('#78a8ce') },
+    uAtmoSkyBottom: { value: new THREE.Color('#a6c8e0') },
+    uAtmoHazeDensity: { value: 0.0012 },
     uAtmoShaftStrength: { value: 0.85 },
     uAtmoTime: { value: 0 },
-    uWinterMix: { value: 1.0 },
-    uSeason: { value: new THREE.Vector4(0, 0, 0, 1) },
+    uWinterMix: { value: 0.0 },
+    uSeason: { value: new THREE.Vector4(0, 1, 0, 0) },
   };
 
   let boulders = [];
@@ -570,7 +563,7 @@ export function createForestBake() {
         const gu = (site.x - (cx - GROUND_HALF_EXTENT)) * gScale;
         const gv = (site.z - (cz - GROUND_HALF_EXTENT)) * gScale;
         if (gu >= -24 && gu < GROUND_TEX_SIZE + 24 && gv >= -24 && gv < GROUND_TEX_SIZE + 24) {
-          const domeR = site.crownRadius * 1.22 * gScale;
+          const domeR = site.crownRadius * 1.18 * gScale;
           const i0 = Math.max(0, Math.floor(gu - domeR));
           const i1 = Math.min(GROUND_TEX_SIZE - 1, Math.ceil(gu + domeR));
           const j0 = Math.max(0, Math.floor(gv - domeR));
@@ -584,12 +577,12 @@ export function createForestBake() {
               const r2 = (dx * dx + dy * dy) * invR2;
               if (r2 >= 1) continue;
               const w = (1 - r2) * (1 - r2);
-              skyOccBuf[row + i] += w * 0.42 * site.leafDensity;
-              bounceBuf[row + i] += w * 0.36;
+              skyOccBuf[row + i] += w * 0.40 * site.leafDensity;
+              bounceBuf[row + i] += w * 0.34;
             }
           }
 
-          const rootR = Math.max(1.6, site.trunkR * 5.0 * gScale);
+          const rootR = Math.max(1.4, site.trunkR * 6.5 * gScale);
           const ri0 = Math.max(0, Math.floor(gu - rootR));
           const ri1 = Math.min(GROUND_TEX_SIZE - 1, Math.ceil(gu + rootR));
           const rj0 = Math.max(0, Math.floor(gv - rootR));
@@ -603,7 +596,7 @@ export function createForestBake() {
               const r2 = (dx * dx + dy * dy) * invRootR2;
               if (r2 >= 1) continue;
               const w = 1 - r2;
-              contactOccBuf[row + i] = Math.max(contactOccBuf[row + i], w * w * 0.62);
+              contactOccBuf[row + i] = Math.max(contactOccBuf[row + i], w * w * 0.54);
             }
           }
         }
@@ -641,7 +634,7 @@ export function createForestBake() {
               const zBot = zSun - cl.r * chord;
               if (zTop > zMaxBuf[idx]) zMaxBuf[idx] = zTop;
               if (zBot < zMinBuf[idx]) zMinBuf[idx] = zBot;
-              leafTauBuf[idx] += chord * cl.density * 1.15;
+              leafTauBuf[idx] += chord * cl.density * 1.12;
             }
           }
         }
@@ -652,7 +645,7 @@ export function createForestBake() {
       const b = boulders[bi];
       const gu = (b.x - (cx - GROUND_HALF_EXTENT)) * gScale;
       const gv = (b.z - (cz - GROUND_HALF_EXTENT)) * gScale;
-      const rad = Math.max(1.3, b.r * 1.4 * gScale);
+      const rad = Math.max(1.3, b.r * 1.35 * gScale);
       if (gu + rad < 0 || gu - rad >= GROUND_TEX_SIZE || gv + rad < 0 || gv - rad >= GROUND_TEX_SIZE) continue;
       const i0 = Math.max(0, Math.floor(gu - rad));
       const i1 = Math.min(GROUND_TEX_SIZE - 1, Math.ceil(gu + rad));
@@ -667,7 +660,7 @@ export function createForestBake() {
           const r2 = (dx * dx + dy * dy) * invR2;
           if (r2 >= 1) continue;
           const w = 1 - r2;
-          contactOccBuf[row + i] = Math.max(contactOccBuf[row + i], w * w * 0.58);
+          contactOccBuf[row + i] = Math.max(contactOccBuf[row + i], w * w * 0.54);
         }
       }
     }
@@ -693,7 +686,7 @@ export function createForestBake() {
             }
           }
           const o = idx * 4;
-          sunHalfData[o] = toHalf(cnt > 0 ? sumMax / cnt : 12.0);
+          sunHalfData[o] = toHalf(cnt > 0 ? sumMax / cnt : 10.0);
           sunHalfData[o + 1] = toHalf(cnt > 0 ? sumMin / cnt : 2.0);
           sunHalfData[o + 2] = 0;
           sunHalfData[o + 3] = 0;
@@ -709,8 +702,8 @@ export function createForestBake() {
     deepSunTex.needsUpdate = true;
 
     for (let i = 0; i < groundPixels; i++) {
-      const skyAO = Math.max(0.45, 1.0 - Math.min(0.55, skyOccBuf[i] * 0.52));
-      const contactAO = Math.max(0.32, 1.0 - contactOccBuf[i]);
+      const skyAO = Math.max(0.48, 1.0 - Math.min(0.52, skyOccBuf[i] * 0.50));
+      const contactAO = Math.max(0.36, 1.0 - contactOccBuf[i]);
       const bounce = Math.min(1.0, bounceBuf[i] * 0.55);
       const o = i * 4;
       groundByteData[o] = Math.round(skyAO * 255);
@@ -734,7 +727,7 @@ export function createForestBake() {
         uniforms.uAtmoSkyMid.value.copy(world.PALETTE.skyMid);
         uniforms.uAtmoSkyBottom.value.copy(world.PALETTE.skyBottom);
 
-        const sKey = world.getSeasonKey ? world.getSeasonKey() : 'winter';
+        const sKey = world.getSeasonKey ? world.getSeasonKey() : 'summer';
         const tx = sKey === 'spring' ? 1 : 0;
         const ty = sKey === 'summer' ? 1 : 0;
         const tz = sKey === 'autumn' ? 1 : 0;
@@ -748,9 +741,6 @@ export function createForestBake() {
         const sum = Math.max(1e-4, sv.x + sv.y + sv.z + sv.w);
         sv.divideScalar(sum);
         uniforms.uWinterMix.value = sv.w;
-
-        const targetHaze = sKey === 'spring' ? 0.0050 : sKey === 'winter' ? 0.0052 : sKey === 'autumn' ? 0.0045 : 0.0038;
-        uniforms.uAtmoHazeDensity.value = THREE.MathUtils.lerp(uniforms.uAtmoHazeDensity.value, targetHaze, k);
       }
 
       const camX = camera.position.x;

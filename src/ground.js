@@ -5,18 +5,17 @@ import { makeGroundTexture, makeBedTexture } from './textures.js';
 import { CELL } from './streaming.js';
 import { REFRACT_LAYER } from './forestBake.js';
 
-// Smooth-shaded valley ground calibrated to woodland turf & mossy banks.
-// Enabled on REFRACT_LAYER so `stream.captureRefraction` renders ONLY the
-// terrain riverbed + stones (skipping 100% of trees, grass, and foliage).
+// Smooth-shaded Cozy Country valley ground: warm golden-olive meadow turf
+// transitioning cleanly into cool slate-grey river cobbles underwater.
 
-const meadowDeep = new THREE.Color('#4d6f3d');
-const meadowSun = new THREE.Color('#88a656');
-export const GRASS_ROOT = 0.64;
-const TEX_MEAN = new THREE.Color('#6c8549');
+const meadowDeep = new THREE.Color('#5d7c27');
+const meadowSun = new THREE.Color('#95b23e');
+export const GRASS_ROOT = 0.66;
+const TEX_MEAN = new THREE.Color('#7b9934');
 
 export function meadowColor(x, z, out) {
-  const n = 0.5 + 0.5 * Math.sin(x * 0.11 + z * 0.07) * Math.cos(x * 0.05 - z * 0.13);
-  const m = 0.5 + 0.5 * Math.sin(x * 0.023 - z * 0.031 + 1.7);
+  const n = 0.5 + 0.5 * Math.sin(x * 0.10 + z * 0.07) * Math.cos(x * 0.05 - z * 0.12);
+  const m = 0.5 + 0.5 * Math.sin(x * 0.024 - z * 0.030 + 1.7);
   return out.copy(meadowDeep).lerp(meadowSun, n * 0.5 + m * 0.5);
 }
 
@@ -28,9 +27,9 @@ const meadowGround = (x, z, out) => {
   return out;
 };
 const tmp = new THREE.Color();
-const wetGravel = new THREE.Color('#6a756c');
-const wetMoss = new THREE.Color('#567048');
-const lushBank = new THREE.Color('#5d7b46');
+const wetGravel = new THREE.Color('#6c767c');
+const wetMoss = new THREE.Color('#5b7438');
+const lushBank = new THREE.Color('#65832c');
 
 const LOD_STEPS = [
   { within: 250, segments: 74 },
@@ -73,7 +72,6 @@ const GLSL_BED_CAUSTICS = /* glsl */ `
   }
 
   float gCaustics(vec2 xz, float t) {
-    // Fast single-pass warped Voronoi caustic (~2x cheaper fragment cost, identical crispness)
     vec2 warp = vec2(sin(xz.y * 0.55 + t * 0.8), cos(xz.x * 0.55 - t * 0.7)) * 0.22;
     float c1 = gVoronoiCaustic(xz * 0.46 + vec2(t * 0.48, -t * 0.16) + warp, t * 0.90);
     return clamp(c1 * 1.15, 0.0, 1.25);
@@ -126,11 +124,11 @@ export function createGroundLayer(scene, { radius }) {
         `#include <map_fragment>
          if (vWaterDepth > 0.005) {
            float tW = mod(uTime, 3600.0);
-           float wetMask = smoothstep(0.005, 0.28, vWaterDepth);
-           vec2 bedUv = vGroundWPos.xz * 0.24 + vec2(sin(vGroundWPos.z * 0.9 + tW * 1.8), cos(vGroundWPos.x * 0.9 - tW * 1.5)) * (0.018 * clamp(vWaterDepth * 0.5, 0.2, 1.0));
+           float wetMask = smoothstep(0.005, 0.26, vWaterDepth);
+           vec2 bedUv = vGroundWPos.xz * 0.24 + vec2(sin(vGroundWPos.z * 0.9 + tW * 1.8), cos(vGroundWPos.x * 0.9 - tW * 1.5)) * (0.016 * clamp(vWaterDepth * 0.5, 0.2, 1.0));
            vec3 pebbleCol = texture2D(uBedMap, bedUv).rgb;
-           vec3 bedTint = pebbleCol * vec3(0.46, 0.54, 0.42);
-           diffuseColor.rgb = mix(diffuseColor.rgb, bedTint, wetMask * 0.88);
+           vec3 bedTint = pebbleCol * vec3(0.48, 0.53, 0.55);
+           diffuseColor.rgb = mix(diffuseColor.rgb, bedTint, wetMask * 0.90);
          }`
       )
       .replace(
@@ -143,15 +141,15 @@ export function createGroundLayer(scene, { radius }) {
            float sunK = smoothstep(0.10, 0.30, dl / (dl + il + 1e-4));
 
            float caust = gCaustics(vGroundWPos.xz, tW);
-           vec3 caustAdd = vec3(0.14, 0.20, 0.13) * caust * sunK * exp(-vWaterDepth * 0.35) * 0.32;
-           vec3 deepTint = mix(vec3(0.018, 0.048, 0.042), vec3(0.082, 0.140, 0.110), sunK);
-           float absorb = clamp(1.0 - exp(-vWaterDepth * 0.42), 0.0, 0.58);
-           outgoingLight = mix(outgoingLight, mix(outgoingLight * 0.78 + caustAdd, deepTint, absorb), subMask);
+           vec3 caustAdd = vec3(0.14, 0.18, 0.18) * caust * sunK * exp(-vWaterDepth * 0.35) * 0.30;
+           vec3 deepTint = mix(vec3(0.032, 0.056, 0.066), vec3(0.095, 0.145, 0.158), sunK);
+           float absorb = clamp(1.0 - exp(-vWaterDepth * 0.40), 0.0, 0.56);
+           outgoingLight = mix(outgoingLight, mix(outgoingLight * 0.80 + caustAdd, deepTint, absorb), subMask);
          }
          #include <opaque_fragment>`
       );
   };
-  mat.customProgramCacheKey = () => 'real-terrain-riverbed-v2';
+  mat.customProgramCacheKey = () => 'cozy-riverbed-ground-v1';
 
   return {
     material: mat,
@@ -201,19 +199,19 @@ function buildTile(scene, mat, cell, seg) {
     waterDepths[i] = wd;
     if (wd > 0.005) hasWater = true;
 
-    if (dy < -0.08) {
+    if (dy < -0.06) {
       c.copy(wetGravel);
-    } else if (dy < 0.24) {
-      const k = THREE.MathUtils.smoothstep(dy, -0.08, 0.24);
+    } else if (dy < 0.18) {
+      const k = THREE.MathUtils.smoothstep(dy, -0.06, 0.18);
       c.copy(wetGravel).lerp(wetMoss, k);
-    } else if (sd < hw + 1.8) {
-      const k = THREE.MathUtils.clamp((sd - hw) / 1.8, 0, 1);
+    } else if (sd < hw + 1.4) {
+      const k = THREE.MathUtils.clamp((sd - hw) / 1.4, 0, 1);
       c.copy(lushBank).lerp(meadowGround(x, z, tmp), k * k * (3 - 2 * k));
     } else {
       meadowGround(x, z, c);
     }
 
-    const v = 0.92 + 0.16 * hashNoise(x, z);
+    const v = 0.93 + 0.14 * hashNoise(x, z);
     colors[i * 3] = c.r * v;
     colors[i * 3 + 1] = c.g * v;
     colors[i * 3 + 2] = c.b * v;
