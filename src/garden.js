@@ -17,10 +17,10 @@ export function createGarden(scene) {
   const windowPanes = [];
   const windowLights = [];
 
-  const redClapboardTex = makeWoodTexture({ base: '#6b251f', grain: '#481713', highlight: '#85332b' });
-  const weatheredTimberTex = makeWoodTexture({ base: '#6a533e', grain: '#3f2f21', highlight: '#886d54' });
-  const darkTimberTex = makeWoodTexture({ base: '#382c22', grain: '#1f1711', highlight: '#504032' });
-  const slateRoofTex = makeWoodTexture({ base: '#2c3136', grain: '#1c2024', highlight: '#3e454c' });
+  const redClapboardTex = makeWoodTexture({ base: '#a87c5c', grain: '#78553e', highlight: '#c69a78' });
+  const weatheredTimberTex = makeWoodTexture({ base: '#7c7a70', grain: '#525149', highlight: '#99978c' });
+  const darkTimberTex = makeWoodTexture({ base: '#3d3e3a', grain: '#262825', highlight: '#555650' });
+  const slateRoofTex = makeWoodTexture({ base: '#2c3640', grain: '#1a222a', highlight: '#404e5b' });
   const stoneTex = makeRockTexture();
 
   const barnWallMat = new THREE.MeshStandardMaterial({

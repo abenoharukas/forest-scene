@@ -251,6 +251,28 @@ addEventListener('resize', () => {
 
 window.__scene = {
   scene, camera, renderer, controls, streaming, THREE, world, stream, garden, forestBake,
+  flushStreaming() {
+    for (let i = 0; i < 400 && streaming.pending() > 0; i++) streaming.update(camera);
+    world.focusShadow(camera);
+    renderer.shadowMap.needsUpdate = true;
+  },
+  snapView(key) {
+    const vp = VIEWPOINTS[key];
+    if (!vp) return;
+    camAnim = null;
+    camera.position.copy(vp.pos);
+    controls.target.copy(vp.target);
+    controls.update();
+    viewBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.view === key));
+    this.flushStreaming();
+  },
+  snapLight(lightKey) {
+    world.setLightMood(lightKey);
+    world.updateAtmosphere(12, renderer);
+    lightBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.light === lightKey));
+    world.focusShadow(camera);
+    renderer.shadowMap.needsUpdate = true;
+  },
 };
 
 let shadowDirty = true;

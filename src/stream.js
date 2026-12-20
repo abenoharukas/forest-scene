@@ -133,6 +133,27 @@ const GLSL_BROOK_COMMON = /* glsl */ `
     float il = dot(rl.indirectDiffuse, vec3(0.2126, 0.7152, 0.0722));
     return smoothstep(0.11, 0.30, dl / (dl + il + 1e-4));
   }
+
+  // Hard-edged Voronoi flat-brush gouache dab (matches ref 33 polygonal rock brushwork!)
+  vec2 wBrushCell(vec2 p) {
+    vec2 n = floor(p);
+    vec2 f = fract(p);
+    float md = 8.0;
+    vec2 bestCell = n;
+    for (int j = -1; j <= 1; j++) {
+      for (int i = -1; i <= 1; i++) {
+        vec2 g = vec2(float(i), float(j));
+        vec2 o = 0.14 + 0.72 * wHash22(n + g);
+        vec2 r = g + o - f;
+        float d = dot(r, r);
+        if (d < md) {
+          md = d;
+          bestCell = n + g;
+        }
+      }
+    }
+    return wHash22(bestCell * 1.43 + vec2(3.7, 9.1));
+  }
 `;
 
 export function createStream(forestBake = null) {
@@ -504,11 +525,11 @@ function buildSculptedRockGeo(seedIdx, detail = 3) {
   const pos = g.attributes.position;
   const uvs = new Float32Array(pos.count * 2);
 
-  // 14 crisp geological fracture cleavage planes (chiseled planar facets, never smooth eggs!)
+  // Soft river-worn boulder planes (HakimiHamizi ref 33 & 36: weighty, rounded river stones)
   const planes = [];
-  for (let k = 0; k < 14; k++) {
-    const az = (k / 14) * Math.PI * 2 + (Math.random() - 0.5) * 0.42;
-    const elev = k < 3 ? (0.72 + Math.random() * 0.24) : ((Math.random() - 0.18) * 0.85);
+  for (let k = 0; k < 12; k++) {
+    const az = (k / 12) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
+    const elev = k < 3 ? (0.70 + Math.random() * 0.24) : ((Math.random() - 0.16) * 0.80);
     const dir = new THREE.Vector3(
       Math.cos(az) * Math.sqrt(Math.max(0.05, 1 - elev * elev)),
       elev,
@@ -516,8 +537,8 @@ function buildSculptedRockGeo(seedIdx, detail = 3) {
     ).normalize();
     planes.push({
       dir,
-      cut: (k < 3 ? 0.58 : 0.64) + Math.random() * 0.20,
-      sharp: 0.90 + Math.random() * 0.08,
+      cut: (k < 3 ? 0.66 : 0.72) + Math.random() * 0.18,
+      sharp: 0.44 + Math.random() * 0.14,
     });
   }
   const f1 = 1.9 + seedIdx * 0.48 + Math.random() * 0.35;
@@ -570,6 +591,7 @@ function makeCozyBoulderMaterial(rockTex, uniforms, hasForestBake) {
       varying vec3 vRockWPos;
       varying vec3 vRockWNrm;
       varying float vRockWaterY;
+      varying vec2 vRockOrigin;
     ` + shader.vertexShader
       .replace(
         '#include <beginnormal_vertex>',
@@ -587,12 +609,16 @@ function makeCozyBoulderMaterial(rockTex, uniforms, hasForestBake) {
         `#include <begin_vertex>
          {
            vec4 rWp = vec4(transformed, 1.0);
+           vec4 rOrg = vec4(0.0, 0.0, 0.0, 1.0);
            #ifdef USE_INSTANCING
              rWp = instanceMatrix * rWp;
+             rOrg = instanceMatrix * rOrg;
            #endif
            rWp = modelMatrix * rWp;
+           rOrg = modelMatrix * rOrg;
            vRockWPos = rWp.xyz;
            vRockWaterY = aWaterY;
+           vRockOrigin = rOrg.xz;
          }`
       );
 
@@ -603,6 +629,7 @@ function makeCozyBoulderMaterial(rockTex, uniforms, hasForestBake) {
       varying vec3 vRockWPos;
       varying vec3 vRockWNrm;
       varying float vRockWaterY;
+      varying vec2 vRockOrigin;
     ` + shader.fragmentShader
       .replace(
         '#include <common>',
@@ -621,8 +648,7 @@ function makeCozyBoulderMaterial(rockTex, uniforms, hasForestBake) {
             float rockSkyAO = mix(0.76, 1.0, gBakeR.x);
           ` : 'float rockSkyAO = 1.0;'}
 
-          // Blend 74% crisp planar triangle facet normal with 26% vertex normal
-          // for authentic Cozy Country chiseled angular limestone rock faces!
+          // Soft river-worn boulder shading with subtle gouache plane facets (refs 33, 36)
           vec3 smoothN = normalize(vRockWNrm);
           vec3 dpx = dFdx(vRockWPos);
           vec3 dpy = dFdy(vRockWPos);
@@ -634,53 +660,68 @@ function makeCozyBoulderMaterial(rockTex, uniforms, hasForestBake) {
           } else {
             faceN = smoothN;
           }
-          vec3 N = normalize(mix(smoothN, faceN, 0.74));
+          vec3 N = normalize(mix(smoothN, faceN, 0.24));
 
           float dy = vRockWPos.y - vRockWaterY;
           float tW = mod(uTime, 3600.0);
 
-          // Cool-neutral weathered ash / limestone grey albedo (never pitch-black charcoal!)
-          float texGrey = dot(diffuseColor.rgb, vec3(0.30, 0.59, 0.11));
-          float strataWave = sin(vRockWPos.y * 7.2 + vRockWPos.x * 1.3 - vRockWPos.z * 1.1) * 0.04;
-          vec3 coolStone = mix(vec3(0.46, 0.51, 0.55), vec3(0.76, 0.79, 0.80), clamp(texGrey * 1.28 + strataWave, 0.0, 1.0));
+          // Authentic HakimiHamizi ref 33 cohesive per-boulder gouache brushwork (ZERO military camo!)
+          vec2 rockUv = vRockWPos.xz + vec2(vRockWPos.y * 0.92, -vRockWPos.y * 0.78);
+          vec2 cellMed  = wBrushCell(rockUv * 2.40 + vec2(4.2, 1.9));
+          vec2 cellFine = wBrushCell(rockUv * 5.20 - vec2(2.7, 6.1));
 
-          // Subtle moss accent only on upper dry ledges
-          float m1 = wNoiseGrad(vRockWPos.xz * 1.15 + vec2(3.1, 7.4)).x;
-          float m2 = wNoiseGrad(vRockWPos.xz * 3.4 - vec2(5.2, 1.8)).x;
-          float mossMask = smoothstep(1.02, 1.22, m1 * 0.62 + m2 * 0.38 + N.y * 0.38) * smoothstep(0.22, 0.58, dy);
-          coolStone = mix(coolStone, vec3(0.30, 0.42, 0.14), mossMask * 0.32);
+          // Each individual boulder has ONE cohesive base hue: cool blue-slate OR warm khaki-olive (ref 33)
+          float rockId = wHash21(vRockOrigin * 0.37 + vec2(1.9, 4.3));
+          float isWarmRock = smoothstep(0.44, 0.56, rockId);
+          float dabTone = floor(clamp(cellMed.x * 0.58 + cellFine.x * 0.42, 0.0, 0.99) * 4.0) / 3.0;
 
-          // Gentle waterline damp band (no double-darkening!)
+          // Subtle, harmonious tonal dabs within that single rock's own gouache pigment family
+          vec3 slateStone = mix(vec3(0.155, 0.205, 0.225), vec3(0.275, 0.335, 0.355), dabTone);
+          vec3 oliveStone = mix(vec3(0.135, 0.132, 0.092), vec3(0.240, 0.232, 0.168), dabTone);
+          vec3 coolStone  = mix(slateStone, oliveStone, isWarmRock);
+          // Gentle temperature variation per dab so stones feel hand-painted without looking like camo
+          coolStone *= mix(vec3(0.95, 0.99, 1.04), vec3(1.04, 1.01, 0.94), cellMed.y);
+
+          // Subtle olive-moss dabbing only on upper crevices
+          float mossDab = step(0.84, cellFine.y) * smoothstep(0.25, 0.55, N.y) * smoothstep(0.16, 0.45, dy);
+          coolStone = mix(coolStone, vec3(0.088, 0.145, 0.068), mossDab * 0.50);
+
+          // Dark wet waterline rim contrasting sharply with crisp white collar rings (ref 33)
           float wetRim = (1.0 - smoothstep(0.0, 0.22, dy)) * smoothstep(-0.22, 0.02, dy);
-          coolStone *= mix(1.0, 0.82, wetRim);
+          coolStone *= mix(1.0, 0.56, wetRim);
 
           float ndl = dot(N, uSunDir);
-          float sunFace = smoothstep(-0.04, 0.38, ndl) * shadow;
+          float litRaw = clamp(ndl * 0.64 + 0.36 + (cellMed.x - 0.5) * 0.18 + (cellFine.x - 0.5) * 0.10, 0.0, 1.0) * shadow;
+          // Crisp 3-band gouache rock lighting
+          float band1 = smoothstep(0.26, 0.33, litRaw);
+          float band2 = smoothstep(0.60, 0.67, litRaw);
           float skyUp = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
-          float underCutAO = smoothstep(-0.65, 0.18, N.y) * 0.22 + 0.78;
+          float underCutAO = smoothstep(-0.65, 0.22, N.y) * 0.36 + 0.64;
 
-          // Clean 3-value limestone plane contrast: cool blue-slate shadow -> neutral mid -> warm ash sunlit top
-          vec3 shadowLight = mix(vec3(0.42, 0.49, 0.56), vec3(0.66, 0.73, 0.79), skyUp) * rockSkyAO * underCutAO;
-          vec3 sunLight = vec3(1.12, 1.10, 1.05);
-          vec3 rockCol = coolStone * mix(shadowLight, sunLight, sunFace);
+          vec3 deepShd = mix(vec3(0.14, 0.17, 0.24), vec3(0.32, 0.39, 0.48), skyUp) * rockSkyAO * underCutAO;
+          vec3 midLit  = vec3(0.76, 0.79, 0.80) * rockSkyAO;
+          vec3 hiLit   = vec3(1.06, 1.05, 1.00);
+          vec3 lightC  = mix(deepShd, midLit, band1);
+          lightC       = mix(lightC, hiLit, band2);
+          vec3 rockCol = coolStone * lightC;
 
           ${hasForestBake ? `float snowShelf = smoothstep(0.35, 0.70, N.y) * smoothstep(0.08, 0.26, dy);
-          vec3 boulderSnow = mix(vec3(0.48, 0.58, 0.75), vec3(1.05, 1.07, 1.09), sunFace);
+          vec3 boulderSnow = mix(vec3(0.45, 0.57, 0.76), vec3(1.05, 1.07, 1.09), band1);
           rockCol = mix(rockCol, boulderSnow, snowShelf * uWinterMix * 0.88);` : ''}
 
           vec3 V = normalize(cameraPosition - vRockWPos);
           vec3 H = normalize(uSunDir + V);
-          float wetSpec = pow(max(dot(N, H), 0.0), 48.0) * wetRim * shadow * 0.32;
-          rockCol += vec3(0.92, 0.95, 0.96) * wetSpec;
+          float wetSpec = pow(max(dot(N, H), 0.0), 42.0) * wetRim * shadow * 0.28;
+          rockCol += vec3(0.92, 0.96, 0.98) * wetSpec;
 
           float subDepth = max(0.0, -dy);
           if (subDepth > 0.02) {
-            float subMask = smoothstep(0.02, 0.28, subDepth);
-            float caust = wCaustics(vRockWPos.xz * 0.52, tW);
-            vec3 subCol = rockCol * 0.72;
-            subCol += vec3(0.14, 0.18, 0.19) * caust * shadow * max(N.y * 0.7 + 0.3, 0.0) * exp(-subDepth * 0.45) * 0.24;
-            float absorb = clamp(1.0 - exp(-subDepth * 0.42), 0.0, 0.52);
-            vec3 waterTint = mix(vec3(0.075, 0.115, 0.135), vec3(0.16, 0.23, 0.26), shadow);
+            float subMask = smoothstep(0.02, 0.24, subDepth);
+            vec3 subCol = rockCol * 0.78;
+            float caust = wCaustics(vRockWPos.xz * 0.48, tW);
+            subCol += vec3(0.16, 0.22, 0.23) * caust * shadow * max(N.y, 0.0) * exp(-subDepth * 0.45) * 0.30;
+            float absorb = clamp(1.0 - exp(-subDepth * 0.40), 0.0, 0.56);
+            vec3 waterTint = mix(vec3(0.08, 0.14, 0.18), vec3(0.24, 0.36, 0.42), shadow);
             subCol = mix(subCol, waterTint, absorb);
             rockCol = mix(rockCol, subCol, subMask);
           }
@@ -783,8 +824,8 @@ function buildSubmergedPebbles(baseGeo, rockTex, uniforms, lateral) {
     const lat = (Math.random() * 2 - 1) * (hw - 0.25);
     const { x, z } = lateral(tt, lat);
     const s = 0.26 + Math.random() * 0.62;
-    const y = terrainHeight(x, z) + s * 0.14;
     const wy = waterSurfaceAt(tt);
+    const y = Math.min(wy - 0.14, terrainHeight(x, z) + s * 0.12);
 
     dummy.position.set(x, y, z);
     dummy.rotation.set((Math.random() - 0.5) * 0.35, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.35);
@@ -1007,59 +1048,59 @@ function buildWaterRibbon(uniforms, hasForestBake) {
           vec3 V = normalize(cameraPosition - vWPos);
           float NdotV = clamp(dot(wNormal, V), 0.0, 1.0);
 
-          // Cool clear mountain-slate water matching Cozy Country (never tropical cyan!)
-          vec3 cSunShallow = vec3(0.48, 0.60, 0.64);
-          vec3 cSunDeep    = vec3(0.28, 0.40, 0.46);
-          vec3 cShadeDeep  = vec3(0.085, 0.145, 0.195);
+          // Crystal-clear, translucent cool mountain-slate brook with underwater refraction & sunlit sparkles
+          vec3 cSunShallow = vec3(0.44, 0.58, 0.63);
+          vec3 cSunDeep    = vec3(0.22, 0.36, 0.45);
+          vec3 cShadeDeep  = vec3(0.075, 0.140, 0.195);
           float depthFactor = 1.0 - exp(-depth * 0.56);
           vec3 sunlitCol = mix(cSunShallow, cSunDeep, depthFactor);
           vec3 waterCol  = mix(cShadeDeep, sunlitCol, shadow);
 
           float rippleRelief = clamp(dot(wNormal, normalize(vec3(uSunDir.x * 0.5, 0.85, uSunDir.z * 0.5))), 0.0, 1.0);
-          waterCol *= mix(0.80, 1.14, smoothstep(0.35, 0.96, rippleRelief));
+          waterCol *= mix(0.82, 1.12, smoothstep(0.35, 0.96, rippleRelief));
 
           vec3 R = reflect(-V, wNormal);
           float ry = clamp(R.y, 0.0, 1.0);
-          vec3 canopyRefl = mix(vec3(0.055, 0.088, 0.055), vec3(0.18, 0.25, 0.12), shadow);
-          vec3 skyRefl    = mix(uSkyColor * 0.84, mix(uSkyColor, vec3(0.95, 0.97, 0.98), 0.45), smoothstep(0.08, 0.55, ry));
-          float treeMask  = clamp((1.0 - smoothstep(0.08, 0.40, ry)) * 0.48 + (1.0 - shadow) * 0.34, 0.0, 0.78);
+          vec3 canopyRefl = mix(vec3(0.045, 0.095, 0.068), vec3(0.14, 0.25, 0.16), shadow);
+          vec3 skyRefl    = mix(uSkyColor * 0.82, mix(uSkyColor, vec3(0.92, 0.96, 0.98), 0.42), smoothstep(0.08, 0.55, ry));
+          float treeMask  = clamp((1.0 - smoothstep(0.08, 0.40, ry)) * 0.48 + (1.0 - shadow) * 0.32, 0.0, 0.76);
           vec3 envRefl    = mix(skyRefl, canopyRefl, treeMask);
 
-          float crestGlint = smoothstep(0.40, 0.84, abs(slope.x) + abs(slope.y)) * (0.20 + 0.16 * (1.0 - shadow));
-          float fresnel = clamp(0.06 + 0.56 * pow(1.0 - NdotV, 3.4) + crestGlint * 0.38, 0.0, 0.72);
+          float crestGlint = smoothstep(0.42, 0.84, abs(slope.x) + abs(slope.y)) * (0.18 + 0.14 * (1.0 - shadow));
+          float fresnel = clamp(0.06 + 0.52 * pow(1.0 - NdotV, 3.4) + crestGlint * 0.34, 0.0, 0.68);
           waterCol = mix(waterCol, envRefl, fresnel);
 
-          // Rich frothy Cozy Country whitewater rapids & cascade chutes
-          float warpY = crossM + (nA.x) * 0.65 + sin(arcU * 0.24 + tW * 0.9) * 0.32;
-          float streak1 = wFlowFbm(vec2(arcU * 0.30, warpY * 2.35), tW * (2.05 + rush * 1.0));
-          float streak2 = wFlowFbm(vec2(arcU * 0.64 + 11.3, warpY * 4.2 - 4.2), tW * (2.95 + rush * 1.25));
+          // Crisp silky whitewater rapids + natural frothy cascade chute & plunge boil
+          float warpY = crossM + (nA.x) * 0.58 + sin(arcU * 0.24 + tW * 0.9) * 0.28;
+          float streak1 = wFlowFbm(vec2(arcU * 0.30, warpY * 2.45), tW * (2.05 + rush * 1.0));
+          float streak2 = wFlowFbm(vec2(arcU * 0.64 + 11.3, warpY * 4.4 - 4.2), tW * (2.95 + rush * 1.25));
           float bubbleMask = smoothstep(0.40, 0.84, nC.z * 0.5 + 0.5 + streak2 * 0.58);
 
-          float silkyThreads = smoothstep(0.60, 0.88, streak1 * 0.55 + streak2 * 0.45)
-                             * (0.24 * vWNarrow + 0.30 * vWPlunge.x + 0.08)
+          float silkyThreads = smoothstep(0.62, 0.88, streak1 * 0.55 + streak2 * 0.45)
+                             * (0.24 * vWNarrow + 0.28 * vWPlunge.x + 0.06)
                              * smoothstep(0.05, 0.25, depth);
 
           float rapidMix = streak1 * 0.42 + streak2 * 0.58;
-          float cascadeFroth = vWCascade * smoothstep(0.24, 0.74, rapidMix + vWCascade * 0.30) * (0.68 + 0.32 * bubbleMask);
-          float plungeFroth  = vWPlunge.x * smoothstep(0.38, 0.82, rapidMix + 0.10 * sin(vWPlunge.y * 14.0 - tW * 4.2))
+          float cascadeFroth = vWCascade * smoothstep(0.28, 0.76, rapidMix + vWCascade * 0.26) * (0.68 + 0.32 * bubbleMask);
+          float plungeFroth  = vWPlunge.x * smoothstep(0.40, 0.82, rapidMix + 0.10 * sin(vWPlunge.y * 14.0 - tW * 4.2))
                              * smoothstep(0.05, 0.22, depth);
 
           float bankBrush = (1.0 - smoothstep(0.03, 0.24, depth)) * smoothstep(0.008, 0.04, depth);
           float shoreWisps = bankBrush * smoothstep(0.58, 0.85, streak2) * (0.14 + 0.18 * rush);
 
-          float foamAlpha = clamp(silkyThreads + cascadeFroth * 0.88 + plungeFroth * 0.58 + shoreWisps, 0.0, 0.90);
+          float foamAlpha = clamp(silkyThreads + cascadeFroth * 0.86 + plungeFroth * 0.56 + shoreWisps, 0.0, 0.90);
 
-          float foamSkyLum = clamp(dot(uSkyColor, vec3(0.2126, 0.7152, 0.0722)) * 1.55 + 0.16, 0.25, 1.0);
-          vec3 foamShade = vec3(0.50, 0.58, 0.63) * foamSkyLum;
-          vec3 foamSun   = vec3(0.95, 0.97, 0.98) * mix(0.48, 1.0, foamSkyLum);
+          float foamSkyLum = clamp(dot(uSkyColor, vec3(0.2126, 0.7152, 0.0722)) * 1.65 + 0.18, 0.28, 1.0);
+          vec3 foamShade = vec3(0.52, 0.60, 0.65) * foamSkyLum;
+          vec3 foamSun   = vec3(0.95, 0.97, 0.98) * mix(0.52, 1.0, foamSkyLum);
           vec3 foamCol   = mix(foamShade, foamSun, clamp(shadow * (0.80 + 0.20 * streak2) + 0.14 * streak1, 0.0, 1.0));
 
           vec3 H = normalize(uSunDir + V);
           float NdotH = max(dot(wNormal, H), 0.0);
           float NdotHSpark = max(dot(sparkNormal, H), 0.0);
 
-          float broadSheen = pow(NdotH, 48.0) * 0.42 * shadow;
-          float crispGlint = pow(NdotHSpark, 240.0) * 1.95 * shadow * microFade;
+          float broadSheen = pow(NdotH, 48.0) * 0.38 * shadow;
+          float crispGlint = pow(NdotHSpark, 240.0) * 1.85 * shadow * microFade;
           float sparkleSuppress = 1.0 - foamAlpha * 0.82;
           vec3 glintColor = mix(vec3(1.0, 0.99, 0.96), uSunColor, 0.30);
 
@@ -1076,15 +1117,16 @@ function buildWaterRibbon(uniforms, hasForestBake) {
               texture2D(uSceneTex, clamp(screenUv + refractOff * 0.95, vec2(0.002), vec2(0.998))).b
             );
 
-            vec3 transmit = exp(-depth * vec3(0.42, 0.26, 0.24));
+            // Crystal-clear underwater transmission so riverbed & stones remain vividly visible
+            vec3 transmit = exp(-depth * vec3(0.44, 0.26, 0.24));
             vec3 bodyCol = refracted * mix(vec3(0.88, 0.94, 0.95), transmit, clamp(depth * 0.55, 0.0, 1.0));
 
-            vec3 scatterCol = mix(vec3(0.08, 0.14, 0.18), vec3(0.24, 0.36, 0.42), shadow);
-            float scatterAmt = clamp(1.0 - exp(-depth * 0.30), 0.0, 0.48);
+            vec3 scatterCol = mix(vec3(0.08, 0.14, 0.19), vec3(0.22, 0.36, 0.43), shadow);
+            float scatterAmt = clamp(1.0 - exp(-depth * 0.30), 0.0, 0.46);
             bodyCol = mix(bodyCol, scatterCol, scatterAmt);
 
             bodyCol *= mix(0.86, 1.12, smoothstep(0.32, 0.95, rippleRelief));
-            surfaceCol = mix(bodyCol, envRefl, fresnel * (0.54 + 0.22 * (1.0 - shadow)));
+            surfaceCol = mix(bodyCol, envRefl, fresnel * (0.52 + 0.20 * (1.0 - shadow)));
             surfaceCol += glintColor * (broadSheen * 0.85 + crispGlint) * sparkleSuppress;
             surfaceCol = mix(surfaceCol, foamCol, foamAlpha);
             outAlpha = edgeFeather;
@@ -1155,24 +1197,21 @@ function buildWakeMesh(foamRings, uniforms) {
           float n2 = wNoiseGrad(vec2(x * 7.2 - tW * 3.4, y * 6.4)).x;
 
           float rippleWave = sin(r * 28.0 - tW * 4.8 + n1 * 4.5) * 0.5 + 0.5;
-          float collar = smoothstep(0.16, 0.24, r) * (1.0 - smoothstep(0.28, 0.44, r))
-                       * smoothstep(0.26, -0.14, x) * smoothstep(0.32, 0.76, n1 * 0.65 + n2 * 0.45);
-          float down = smoothstep(-0.06, 0.14, x) * (1.0 - smoothstep(0.26, 0.72, x));
-          float armDist = abs(abs(y) - (0.22 + x * 0.54));
-          float arms = (1.0 - smoothstep(0.015, 0.20 + x * 0.16, armDist)) * down
-                     * smoothstep(0.36, 0.78, n1 * 0.55 + n2 * 0.55);
-          float rippleRing = smoothstep(0.24, 0.30, r) * (1.0 - smoothstep(0.32, 0.44, r))
-                           * smoothstep(0.52, 0.86, rippleWave * 0.65 + n2 * 0.55);
+          // Razor-thin crisp hand-painted white waterline ring hugging rocks (ref 33)
+          float collar = smoothstep(0.20, 0.22, r) * (1.0 - smoothstep(0.24, 0.27, r))
+                       * smoothstep(0.24, -0.22, x) * smoothstep(0.36, 0.48, n1 * 0.6 + n2 * 0.5);
+          float rippleRing = smoothstep(0.25, 0.27, r) * (1.0 - smoothstep(0.285, 0.305, r))
+                           * smoothstep(0.58, 0.70, rippleWave * 0.55 + n2 * 0.55);
 
           float borderFade = smoothstep(0.0, 0.10, vWakeUv.x) * (1.0 - smoothstep(0.86, 1.0, vWakeUv.x))
                            * (1.0 - smoothstep(0.76, 0.98, abs(y)));
 
           float shadow = wSunShadow(reflectedLight);
-          float foam = clamp((collar * 0.78 + arms * 0.62 + rippleRing * 0.46) * borderFade, 0.0, 1.0);
-          float totalAlpha = clamp(foam * 0.68, 0.0, 0.86);
+          float foam = clamp((collar * 0.95 + rippleRing * 0.48) * borderFade, 0.0, 1.0);
+          float totalAlpha = clamp(smoothstep(0.30, 0.42, foam) * 0.92, 0.0, 0.94);
           if (totalAlpha < 0.008) discard;
 
-          vec3 foamCol = mix(vec3(0.54, 0.60, 0.64), vec3(0.96, 0.98, 0.98), clamp(shadow * 0.85 + 0.15 * n1, 0.0, 1.0));
+          vec3 foamCol = mix(vec3(0.72, 0.78, 0.82), vec3(0.99, 0.99, 0.98), clamp(shadow * 0.78 + 0.22, 0.0, 1.0));
           gl_FragColor = vec4(foamCol, totalAlpha);
         }`
       );
@@ -1276,8 +1315,8 @@ function buildStreamMist(uniforms, lateral) {
           if (puff < 0.006) discard;
 
           float shadow = wSunShadow(reflectedLight);
-          vec3 col = mix(vec3(0.72, 0.80, 0.84), vec3(0.98, 0.99, 1.0), 0.45 + 0.55 * shadow);
-          gl_FragColor = vec4(col, puff * 0.22);
+          vec3 col = mix(vec3(0.76, 0.84, 0.88), vec3(0.98, 0.99, 1.0), 0.50 + 0.50 * shadow);
+          gl_FragColor = vec4(col, puff * 0.12);
         }`
       );
   };

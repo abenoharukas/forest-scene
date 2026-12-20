@@ -80,12 +80,27 @@ function drawPointedLeaf(ctx, x, y, ang, len, wid, fillHex, veinHex = null, alph
 }
 
 // ============================================================================
-// 1. Cozy Country Crisp Multi-Leaf Botanical Sprig (`makeCozyBroadleafTexture`)
-//    Compact cluster of ~95 crisp ovate-pointed leaves: dense overlapping inner
-//    rosette heart + distinct individual outer leaves for razor-clean rim detail.
+// 1. HakimiHamizi / Ghibli Chunky Gouache Broadleaf Cluster (`makeCozyBroadleafTexture`)
+//    Lush, opaque-centered billowing foliage cushion built from broad flat-brush
+//    rounded gouache leaf-dabs (refs 30, 31, 46 — zero sparse spiky twig holes!).
 // ============================================================================
+function drawGouacheDab(ctx, x, y, ang, rx, ry, fillHex, alpha = 0.995) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(ang);
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = fillHex;
+  ctx.beginPath();
+  ctx.moveTo(-rx, 0);
+  ctx.bezierCurveTo(-rx * 0.85, -ry * 1.05, rx * 0.55, -ry * 1.02, rx, 0);
+  ctx.bezierCurveTo(rx * 0.55, ry * 1.02, -rx * 0.85, ry * 1.05, -rx, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
 export function makeCozyBroadleafTexture(
-  palette = ['#66782a', '#93a43e', '#c2c858', '#d6da6c']
+  palette = ['#1b4d34', '#2c7844', '#56a64c', '#82c45e']
 ) {
   const S = 512;
   const c = canvas(S, S);
@@ -95,59 +110,69 @@ export function makeCozyBroadleafTexture(
   const cMid = new THREE.Color(palette[1]);
   const cLit = new THREE.Color(palette[2]);
   const cTip = new THREE.Color(palette[3] || palette[2]);
-
-  // Subtle short stem petiole tucked cleanly inside the lower cluster base
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = '#33271a';
-  ctx.globalAlpha = 0.68;
-  ctx.lineWidth = 4.5;
-  ctx.beginPath();
-  ctx.moveTo(256, 462);
-  ctx.quadraticCurveTo(253, 355, 255, 245);
-  ctx.stroke();
-
-  const nodes = [
-    // Tier 0: Plush overlapping inner cushion (prevents pinholes & anchors deep olive AO)
-    { x: 256, y: 336, tier: 0, count: 8, spread: 24, size: 1.06 },
-    { x: 206, y: 298, tier: 0, count: 7, spread: 24, size: 1.04 },
-    { x: 306, y: 296, tier: 0, count: 7, spread: 24, size: 1.04 },
-    { x: 256, y: 256, tier: 0, count: 9, spread: 26, size: 1.08 },
-    { x: 208, y: 230, tier: 0, count: 7, spread: 22, size: 1.02 },
-    { x: 304, y: 228, tier: 0, count: 7, spread: 22, size: 1.02 },
-    // Tier 1: Mid-rosette leaves
-    { x: 148, y: 282, tier: 1, count: 6, spread: 20, size: 0.96 },
-    { x: 364, y: 278, tier: 1, count: 6, spread: 20, size: 0.96 },
-    { x: 162, y: 204, tier: 1, count: 6, spread: 20, size: 0.96 },
-    { x: 350, y: 200, tier: 1, count: 6, spread: 20, size: 0.96 },
-    { x: 256, y: 184, tier: 1, count: 7, spread: 22, size: 0.98 },
-    // Tier 2: Crisp individual outer rim leaves (Cozy Country single-leaf silhouette!)
-    { x: 102, y: 246, tier: 2, count: 4, spread: 14, size: 0.84 },
-    { x: 410, y: 240, tier: 2, count: 4, spread: 14, size: 0.84 },
-    { x: 118, y: 158, tier: 2, count: 4, spread: 15, size: 0.86 },
-    { x: 394, y: 154, tier: 2, count: 4, spread: 15, size: 0.86 },
-    { x: 186, y: 116, tier: 2, count: 4, spread: 15, size: 0.86 },
-    { x: 326, y: 114, tier: 2, count: 4, spread: 15, size: 0.86 },
-    { x: 256, y: 94,  tier: 2, count: 5, spread: 16, size: 0.88 },
-  ];
-
   const tmp = new THREE.Color();
-  for (const nd of nodes) {
-    const baseAngle = Math.atan2(nd.y - 282, nd.x - 256);
-    for (let k = 0; k < nd.count; k++) {
-      const fan = ((k / Math.max(1, nd.count - 1)) - 0.5) * 2.15 + (Math.random() - 0.5) * 0.36;
-      const ang = baseAngle + fan;
-      const ox = nd.x + (Math.random() - 0.5) * nd.spread;
-      const oy = nd.y + (Math.random() - 0.5) * nd.spread;
-      const len = (40 + Math.random() * 18) * nd.size;
-      const wid = len * (0.40 + Math.random() * 0.07);
 
-      if (nd.tier === 0) tmp.copy(cDeep).lerp(cMid, Math.random() * 0.42);
-      else if (nd.tier === 1) tmp.copy(cMid).lerp(cLit, 0.25 + Math.random() * 0.55);
-      else tmp.copy(cLit).lerp(cTip, 0.32 + Math.random() * 0.65);
+  // Pass 1: Plush, solid opaque billowing cloud-dome heart (eliminates sparse noisy holes!)
+  const heartLobes = [
+    { x: 256, y: 276, r: 122 },
+    { x: 178, y: 266, r: 96 },
+    { x: 334, y: 264, r: 96 },
+    { x: 214, y: 194, r: 92 },
+    { x: 298, y: 192, r: 92 },
+    { x: 256, y: 162, r: 86 },
+  ];
+  for (const lb of heartLobes) {
+    for (let k = 0; k < 14; k++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = Math.random() * lb.r * 0.56;
+      const rx = 38 + Math.random() * 24;
+      const ry = rx * (0.64 + Math.random() * 0.18);
+      tmp.copy(cDeep).lerp(cMid, 0.25 + Math.random() * 0.45);
+      tmp.offsetHSL((Math.random() - 0.5) * 0.012, 0, (Math.random() - 0.5) * 0.03);
+      drawGouacheDab(ctx, lb.x + Math.cos(a) * d, lb.y + Math.sin(a) * d, a + (Math.random() - 0.5) * 0.8, rx, ry, `#${tmp.getHexString()}`);
+    }
+  }
 
-      tmp.offsetHSL((Math.random() - 0.5) * 0.016, (Math.random() - 0.5) * 0.035, (Math.random() - 0.5) * 0.04);
-      const vein = tmp.clone().offsetHSL(0, -0.04, 0.08);
-      drawPointedLeaf(ctx, ox, oy, ang, len, wid, `#${tmp.getHexString()}`, `#${vein.getHexString()}`, 0.995);
+  // Pass 2: Mid-layer chunky flat-brush gouache dabs sculpting billowing sub-clusters (ref 31!)
+  const midClusters = [
+    { x: 140, y: 292, count: 9, rad: 46 },
+    { x: 372, y: 288, count: 9, rad: 46 },
+    { x: 136, y: 204, count: 9, rad: 44 },
+    { x: 376, y: 200, count: 9, rad: 44 },
+    { x: 192, y: 132, count: 9, rad: 42 },
+    { x: 320, y: 130, count: 9, rad: 42 },
+    { x: 256, y: 112, count: 10, rad: 44 },
+    { x: 256, y: 220, count: 12, rad: 62 },
+  ];
+  for (const cl of midClusters) {
+    const outAng = Math.atan2(cl.y - 260, cl.x - 256);
+    for (let k = 0; k < cl.count; k++) {
+      const a = outAng + (Math.random() - 0.5) * 2.2;
+      const d = Math.random() * cl.rad;
+      const rx = 32 + Math.random() * 20;
+      const ry = rx * (0.58 + Math.random() * 0.16);
+      tmp.copy(cMid).lerp(cLit, 0.25 + Math.random() * 0.55);
+      tmp.offsetHSL((Math.random() - 0.5) * 0.014, 0, (Math.random() - 0.5) * 0.035);
+      drawGouacheDab(ctx, cl.x + Math.cos(a) * d, cl.y + Math.sin(a) * d, a, rx, ry, `#${tmp.getHexString()}`);
+    }
+  }
+
+  // Pass 3: Scalloped outer rim clusters of chunky 3-4 leaf gouache bursts (ref 31 crisp painterly silhouette!)
+  const rimCount = 26;
+  for (let i = 0; i < rimCount; i++) {
+    const t = i / rimCount;
+    const ang = -Math.PI * 1.18 + t * Math.PI * 1.36;
+    const rxHull = 178 + Math.sin(i * 3.1) * 18;
+    const ryHull = 166 + Math.cos(i * 2.7) * 16;
+    const cx = 256 + Math.cos(ang) * rxHull;
+    const cy = 248 + Math.sin(ang) * ryHull;
+    for (let j = 0; j < 3; j++) {
+      const la = ang + (j - 1) * 0.52 + (Math.random() - 0.5) * 0.22;
+      const rx = 24 + Math.random() * 14;
+      const ry = rx * (0.52 + Math.random() * 0.14);
+      tmp.copy(cLit).lerp(cTip, 0.30 + Math.random() * 0.65);
+      tmp.offsetHSL((Math.random() - 0.5) * 0.015, 0, (Math.random() - 0.5) * 0.035);
+      drawGouacheDab(ctx, cx + Math.cos(la) * 14, cy + Math.sin(la) * 14, la, rx, ry, `#${tmp.getHexString()}`);
     }
   }
 
@@ -156,13 +181,12 @@ export function makeCozyBroadleafTexture(
 }
 
 // ============================================================================
-// 2. Cozy Country Plush Layered Pine-Needle Bough Pad (`makeCozyPineBoughTexture`)
-//    Dense overlapping conifer frond sweeps along an arched bough spine:
-//    velvety solid interior core + crisp serrated pine-needle fans at the rim
-//    so boughs never dissolve into sparse noisy dots at mipmap levels!
+// 2. HakimiHamizi Lush Billowing Evergreen Foliage Tuft (`makeCozyPineBoughTexture`)
+//    Plush, full-bodied Ghibli cypress/cedar painterly tuft (refs 30 left & 46
+//    center — dense billowing viridian clusters, ZERO bare horizontal sticks!).
 // ============================================================================
 export function makeCozyPineBoughTexture(
-  palette = ['#243818', '#48662c', '#769448']
+  palette = ['#133828', '#226240', '#489452']
 ) {
   const S = 512;
   const c = canvas(S, S);
@@ -171,72 +195,59 @@ export function makeCozyPineBoughTexture(
   const cDark = new THREE.Color(palette[0]);
   const cMid = new THREE.Color(palette[1]);
   const cLit = new THREE.Color(palette[2]);
-
-  // Central woody twig spine (completely enveloped by dense needle fans above)
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = '#2c2016';
-  ctx.lineWidth = 8;
-  ctx.beginPath();
-  ctx.moveTo(256, 476);
-  ctx.quadraticCurveTo(254, 280, 256, 76);
-  ctx.stroke();
-
-  // Helper: draws a plush fan of 7 overlapping pine needles from a twig bud
-  const drawNeedleFan = (bx, by, centerAng, spreadAng, len, wid, hex) => {
-    const N = 7;
-    for (let i = 0; i < N; i++) {
-      const f = (i / (N - 1)) - 0.5;
-      const a = centerAng + f * spreadAng + (Math.random() - 0.5) * 0.08;
-      const l = len * (1.0 - Math.abs(f) * 0.24) * (0.92 + Math.random() * 0.16);
-      drawPointedLeaf(ctx, bx, by, a, l, wid, hex, null, 0.99);
-    }
-  };
-
-  // 3-pass layered conifer bough pads from base (y=446) to terminal tip (y=72)
   const tmp = new THREE.Color();
 
-  // Pass 1: Deep shaded underside conifer cushion (solidifies the bough body!)
-  for (let row = 0; row < 11; row++) {
-    const t = row / 10; // 0 = base, 1 = tip
-    const cy = 442 - t * 336;
-    const spanW = 148 * Math.sin(Math.pow(t, 0.58) * Math.PI * 0.88) + 42;
-    for (const side of [-1, 0, 1]) {
-      const bx = 256 + side * spanW * (0.34 + Math.random() * 0.22);
-      const by = cy + (Math.random() - 0.5) * 14;
-      const ang = -Math.PI * 0.5 + side * (0.58 + (1 - t) * 0.28);
-      tmp.copy(cDark).lerp(cMid, 0.18 + t * 0.15);
-      drawNeedleFan(bx, by, ang, 1.35, 68 + (1 - t) * 18, 9.8, `#${tmp.getHexString()}`);
-    }
-  }
-
-  // Pass 2: Rich mid-tone overlapping side & upper conifer fans (serrated pine silhouette!)
-  for (let row = 0; row < 13; row++) {
-    const t = row / 12;
-    const cy = 434 - t * 344;
-    const spanW = 162 * Math.sin(Math.pow(t, 0.56) * Math.PI * 0.90) + 34;
-    for (const side of [-1, -0.45, 0.45, 1]) {
-      const bx = 256 + side * spanW * (0.48 + Math.random() * 0.18);
-      const by = cy + Math.abs(side) * 10 + (Math.random() - 0.5) * 10;
-      const ang = -Math.PI * 0.5 + side * (0.72 + (1 - t) * 0.22);
-      tmp.copy(cMid).lerp(cLit, 0.15 + Math.max(0, 1 - Math.abs(side) * 0.5) * 0.28 + t * 0.20);
-      tmp.offsetHSL((Math.random() - 0.5) * 0.014, 0, (Math.random() - 0.5) * 0.03);
-      drawNeedleFan(bx, by, ang, 1.18, 60 + (1 - t) * 14, 8.2, `#${tmp.getHexString()}`);
-    }
-  }
-
-  // Pass 3: Sunlit top crest needle tufts along the crown ridge & tip rosette
+  // Pass 1: Solid opaque tapered evergreen puff body (bottom broad -> top pointed flame)
   for (let row = 0; row < 10; row++) {
     const t = row / 9;
-    const cy = 408 - t * 324;
-    const ridgeSpread = (1 - t * 0.55) * 58;
-    for (let k = 0; k < 2; k++) {
-      const s = k === 0 ? -1 : 1;
-      const bx = 256 + s * ridgeSpread * (0.25 + Math.random() * 0.55);
-      const by = cy + (Math.random() - 0.5) * 12;
-      const ang = -Math.PI * 0.5 + s * (0.36 + Math.random() * 0.26);
-      tmp.copy(cMid).lerp(cLit, 0.58 + t * 0.34);
-      tmp.offsetHSL((Math.random() - 0.5) * 0.014, 0, (Math.random() - 0.5) * 0.03);
-      drawNeedleFan(bx, by, ang, 1.05, 50 + (1 - t) * 10, 7.2, `#${tmp.getHexString()}`);
+    const cy = 415 - t * 305;
+    const halfW = (1.0 - Math.pow(t, 1.15) * 0.78) * 142 + 24;
+    const nDabs = Math.max(4, Math.round(9 - t * 4));
+    for (let k = 0; k < nDabs; k++) {
+      const f = nDabs === 1 ? 0 : (k / (nDabs - 1)) * 2 - 1;
+      const bx = 256 + f * halfW * (0.85 + Math.random() * 0.20);
+      const by = cy + (Math.random() - 0.5) * 26;
+      const ang = -Math.PI * 0.5 + f * 0.55 + (Math.random() - 0.5) * 0.35;
+      const rx = (38 + Math.random() * 18) * (1.05 - t * 0.32);
+      const ry = rx * (0.64 + Math.random() * 0.16);
+      tmp.copy(cDark).lerp(cMid, 0.22 + t * 0.35 + Math.random() * 0.22);
+      drawGouacheDab(ctx, bx, by, ang, rx, ry, `#${tmp.getHexString()}`);
+    }
+  }
+
+  // Pass 2: Layered billowing mid-viridian gouache tufts with scalloped evergreen silhouette
+  for (let row = 0; row < 12; row++) {
+    const t = row / 11;
+    const cy = 402 - t * 316;
+    const halfW = (1.0 - Math.pow(t, 1.12) * 0.80) * 158 + 18;
+    const nDabs = Math.max(3, Math.round(8 - t * 4));
+    for (let k = 0; k < nDabs; k++) {
+      const f = nDabs === 1 ? 0 : (k / (nDabs - 1)) * 2 - 1;
+      const bx = 256 + f * halfW * (0.88 + Math.random() * 0.18);
+      const by = cy + Math.abs(f) * 16 + (Math.random() - 0.5) * 18;
+      const ang = -Math.PI * 0.5 + f * 0.68 + (Math.random() - 0.5) * 0.28;
+      const rx = (32 + Math.random() * 15) * (1.02 - t * 0.30);
+      const ry = rx * (0.58 + Math.random() * 0.15);
+      tmp.copy(cMid).lerp(cLit, 0.20 + t * 0.45 + (1 - Math.abs(f)) * 0.22);
+      tmp.offsetHSL((Math.random() - 0.5) * 0.012, 0, (Math.random() - 0.5) * 0.03);
+      drawGouacheDab(ctx, bx, by, ang, rx, ry, `#${tmp.getHexString()}`);
+    }
+  }
+
+  // Pass 3: Sunlit top-crest painterly leaf bursts along the central spine & outer tips
+  for (let row = 0; row < 9; row++) {
+    const t = row / 8;
+    const cy = 370 - t * 295;
+    const halfW = (1.0 - t * 0.78) * 95;
+    for (let k = 0; k < 3; k++) {
+      const f = (k - 1) * (0.55 + Math.random() * 0.40);
+      const bx = 256 + f * halfW;
+      const by = cy + (Math.random() - 0.5) * 18;
+      const ang = -Math.PI * 0.5 + f * 0.45 + (Math.random() - 0.5) * 0.25;
+      const rx = (25 + Math.random() * 12) * (1.0 - t * 0.28);
+      const ry = rx * 0.58;
+      tmp.copy(cMid).lerp(cLit, 0.55 + t * 0.38);
+      drawGouacheDab(ctx, bx, by, ang, rx, ry, `#${tmp.getHexString()}`);
     }
   }
 

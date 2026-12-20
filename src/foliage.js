@@ -309,12 +309,12 @@ function build3DDaisyGeo(seed = 7717) {
   const rand = localRng(seed);
   const buf = createBotanicalBuffers();
 
-  const stemBase = new THREE.Color('#3e5919');
-  const stemTop = new THREE.Color('#6e8f2f');
-  const petalBase = new THREE.Color('#e6ead8');
-  const petalTip = new THREE.Color('#fbfcf6');
-  const discBase = new THREE.Color('#c8961e');
-  const discTop = new THREE.Color('#f0ca44');
+  const stemBase = new THREE.Color('#1d4b26');
+  const stemTop = new THREE.Color('#4d8e36');
+  const petalBase = new THREE.Color('#e4ece6');
+  const petalTip = new THREE.Color('#ffffff');
+  const discBase = new THREE.Color('#cf7a14');
+  const discTop = new THREE.Color('#f5a62c');
   const up = new THREE.Vector3(0, 1, 0);
 
   // 4 Basal small leaves
@@ -397,12 +397,12 @@ function build3DCatkinReedGeo(seed = 8831) {
   const rand = localRng(seed);
   const buf = createBotanicalBuffers();
 
-  const stalkBase = new THREE.Color('#3b3a1c');
-  const stalkTip = new THREE.Color('#6a7228');
-  const leafBase = new THREE.Color('#4a661e');
-  const leafTip = new THREE.Color('#86a236');
-  const budBase = new THREE.Color('#bfa848');
-  const budTip = new THREE.Color('#eee086');
+  const stalkBase = new THREE.Color('#1e4a20');
+  const stalkTip = new THREE.Color('#5a9c32');
+  const leafBase = new THREE.Color('#245a24');
+  const leafTip = new THREE.Color('#7cc23c');
+  const budBase = new THREE.Color('#b69e38');
+  const budTip = new THREE.Color('#e8d86c');
   const up = new THREE.Vector3(0, 1, 0);
 
   for (let s = 0; s < 5; s++) {
@@ -456,8 +456,8 @@ function build3DCatkinReedGeo(seed = 8831) {
 function build3DSedgeClumpGeo(seed = 9923) {
   const rand = localRng(seed);
   const buf = createBotanicalBuffers();
-  const cBase = new THREE.Color('#344e14');
-  const cTip = new THREE.Color('#88a836');
+  const cBase = new THREE.Color('#1a4a20');
+  const cTip = new THREE.Color('#78c038');
   const up = new THREE.Vector3(0, 1, 0);
 
   for (let i = 0; i < 14; i++) {
@@ -684,8 +684,9 @@ export function createFoliage(scene) {
   const spikes = (() => {
     const mat = make3DBotanicalMat({ windStrength: 0.20, windFreq: 2.0, heightFactor: 0.52 });
     const variants = [
-      { geo: build3DLupineGeo(4101, '#b6629c', '#ef9fd6', '#fff0fa'), mat },
-      { geo: build3DLupineGeo(5203, '#c670ab', '#f6aee0', '#fff4fb'), mat },
+      // Soft periwinkle-lavender wildflowers (ref 36) + warm tangerine-marigold blossoms (refs 31, 36, 46)
+      { geo: build3DLupineGeo(4101, '#6868a6', '#a8a6de', '#e8e6fa'), mat },
+      { geo: build3DLupineGeo(5203, '#c65014', '#f08624', '#ffc048'), mat },
     ];
 
     function build(cell, out) {
@@ -803,10 +804,10 @@ export function createFoliage(scene) {
   const bushes = (() => {
     const mat = make3DBotanicalMat({ windStrength: 0.07, windFreq: 1.45, heightFactor: 0.35 });
     const variants = [
-      // Deep lush forest-olive foreground & streamside shrubs
-      { geo: build3DLeafyShrubGeo(3109, ['#1d300a', '#48681c', '#7ea030']), mat },
-      // Sunlit golden-chartreuse hillside shrubs
-      { geo: build3DLeafyShrubGeo(6217, ['#314612', '#6b8626', '#adbc42']), mat },
+      // Deep viridian-emerald Ghibli streamside shrubs (refs 31, 33, 46)
+      { geo: build3DLeafyShrubGeo(3109, ['#0c261e', '#1e6440', '#5aa44e']), mat },
+      // Sunlit vibrant meadow-emerald hillside shrubs
+      { geo: build3DLeafyShrubGeo(6217, ['#143424', '#347c42', '#82bc50']), mat },
     ];
 
     function build(cell, out) {

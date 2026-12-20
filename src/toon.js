@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { GLSL_FOREST_BAKE_PARS } from './forestBake.js';
 
 // ============================================================================
-// Cozy Country Rich-Contrast Subsurface Foliage & Meadow Shader (`src/toon.js`)
-//   - Fixes WebGL2 `mvPosition` grass shader compilation error by scaling grass
-//     height inside `<begin_vertex>` so all 75,000+ grass tufts render cleanly!
-//   - Deepens interior canopy core shadows (`#212f0b` ~ `#324412`) and mid-olive
-//     foliage (`#637820`) so sunlit golden-chartreuse outer sprigs (`#bcc446`)
-//     have true 3D depth instead of looking pale/washed-out yellow!
+// HakimiHamizi Ghibli Flat-Brush Gouache Shader (`src/toon.js`)
+//   - World-space Voronoi flat-brush dab quantization (`gouacheDab`) turns
+//     smooth 3D surfaces into crisp, hard-edged opaque gouache paint strokes!
+//   - Calibrated directly to refs 30, 31, 33, 36, 46:
+//     * Deep ink-emerald/viridian foliage (`#0a1b16 -> #123b2e -> #1f6844 -> #4e9854 -> #7cb45e`)
+//     * Earthy, natural summer sage-olive grass (`#527d30 -> #698f38`, NEVER neon lime!)
+//     * Cool blue-teal forest shadows (`#163725`) & cool slate shadows on wood/stone
 // ============================================================================
 
 const LIT = new Set([
@@ -29,40 +30,74 @@ export function setToonRefractionPass(active) {
 }
 
 const DEFAULTS = {
-  sat: 1.06,
+  sat: 1.02,
 };
+
+const GLSL_GOUACHE_DAB = /* glsl */ `
+  vec2 gDabHash2(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+  }
+
+  // Returns vec2(cellRandomValue 0..1, cellEdgeDist) for hard-edged flat-brush gouache dabs
+  vec2 gouacheDab2D(vec2 p) {
+    vec2 n = floor(p);
+    vec2 f = fract(p);
+    float md1 = 8.0;
+    float md2 = 8.0;
+    vec2 bestCell = n;
+    for (int j = -1; j <= 1; j++) {
+      for (int i = -1; i <= 1; i++) {
+        vec2 g = vec2(float(i), float(j));
+        vec2 o = 0.15 + 0.70 * gDabHash2(n + g);
+        vec2 r = g + o - f;
+        float d = dot(r, r);
+        if (d < md1) {
+          md2 = md1;
+          md1 = d;
+          bestCell = n + g;
+        } else if (d < md2) {
+          md2 = d;
+        }
+      }
+    }
+    vec2 h = gDabHash2(bestCell * 1.37 + vec2(4.1, 7.3));
+    return vec2(h.x, sqrt(md2) - sqrt(md1));
+  }
+`;
 
 const ROLE_PALETTES = {
   spruce: /* glsl */ `
-    // Tall Conifer Pines: deep rich dark-pine core (#111e0a) -> forest pine (#29401a) -> sunlit needle rim (#516d2d)
-    vec3 sprL = vec3(0.365, 0.495, 0.215), sprS = vec3(0.185, 0.295, 0.125), sprD = vec3(0.072, 0.125, 0.048);
-    vec3 sumL = vec3(0.335, 0.455, 0.188), sumS = vec3(0.165, 0.265, 0.108), sumD = vec3(0.062, 0.112, 0.042);
-    vec3 autL = vec3(0.325, 0.440, 0.195), autS = vec3(0.158, 0.255, 0.112), autD = vec3(0.060, 0.108, 0.045);
+    // Lush HakimiHamizi viridian-emerald evergreen cones (refs 30 left, 46 center)
+    vec3 sprL = vec3(0.325, 0.620, 0.355), sprS = vec3(0.125, 0.375, 0.250), sprD = vec3(0.042, 0.155, 0.125);
+    vec3 sumL = vec3(0.315, 0.605, 0.345), sumS = vec3(0.115, 0.355, 0.240), sumD = vec3(0.038, 0.145, 0.118);
+    vec3 autL = vec3(0.285, 0.525, 0.315), autS = vec3(0.112, 0.315, 0.220), autD = vec3(0.042, 0.135, 0.110);
     float snowFrost = smoothstep(0.32, 0.85, worldFormN.y * 0.65 + heightLift * 0.45);
-    vec3 winL = mix(vec3(0.285, 0.395, 0.235), vec3(0.92, 0.95, 0.98), snowFrost * 0.78);
-    vec3 winS = mix(vec3(0.155, 0.245, 0.155), vec3(0.58, 0.68, 0.84), snowFrost * 0.65);
-    vec3 winD = vec3(0.068, 0.118, 0.088);
+    vec3 winL = mix(vec3(0.205, 0.365, 0.305), vec3(0.88, 0.91, 0.94), snowFrost * 0.78);
+    vec3 winS = mix(vec3(0.095, 0.205, 0.195), vec3(0.50, 0.62, 0.78), snowFrost * 0.65);
+    vec3 winD = vec3(0.040, 0.098, 0.110);
   `,
   beech: /* glsl */ `
-    // Cozy Country Hero Broadleaf: deep forest-olive shadow core (#212f0b) -> rich olive (#627720) -> sunlit golden-chartreuse (#bcc446)
-    vec3 sprL = vec3(0.685, 0.775, 0.305), sprS = vec3(0.415, 0.545, 0.175), sprD = vec3(0.145, 0.228, 0.065);
-    vec3 sumL = vec3(0.718, 0.752, 0.265), sumS = vec3(0.425, 0.515, 0.142), sumD = vec3(0.138, 0.205, 0.052);
-    vec3 autL = vec3(0.885, 0.645, 0.215), autS = vec3(0.615, 0.345, 0.115), autD = vec3(0.255, 0.115, 0.055);
-    vec3 winL = vec3(0.84, 0.88, 0.95), winS = vec3(0.52, 0.62, 0.78), winD = vec3(0.22, 0.30, 0.46);
+    // Hero HakimiHamizi Viridian-Emerald Broadleaf (refs 30 right, 31, 46)
+    vec3 sprL = vec3(0.455, 0.715, 0.355), sprS = vec3(0.145, 0.445, 0.275), sprD = vec3(0.038, 0.135, 0.105);
+    vec3 sumL = vec3(0.435, 0.695, 0.340), sumS = vec3(0.135, 0.425, 0.265), sumD = vec3(0.036, 0.125, 0.098);
+    vec3 autL = vec3(0.825, 0.585, 0.205), autS = vec3(0.525, 0.305, 0.118), autD = vec3(0.195, 0.098, 0.068);
+    vec3 winL = vec3(0.82, 0.87, 0.93), winS = vec3(0.45, 0.57, 0.74), winD = vec3(0.16, 0.26, 0.42);
   `,
   ginkgo: /* glsl */ `
-    // Warm Golden-Olive Cozy Country Broadleaf
-    vec3 sprL = vec3(0.925, 0.705, 0.785), sprS = vec3(0.725, 0.405, 0.525), sprD = vec3(0.365, 0.155, 0.255);
-    vec3 sumL = vec3(0.748, 0.768, 0.258), sumS = vec3(0.452, 0.530, 0.140), sumD = vec3(0.148, 0.212, 0.050);
-    vec3 autL = vec3(0.945, 0.785, 0.235), autS = vec3(0.755, 0.475, 0.105), autD = vec3(0.365, 0.175, 0.052);
-    vec3 winL = vec3(0.84, 0.88, 0.95), winS = vec3(0.52, 0.62, 0.78), winD = vec3(0.22, 0.30, 0.46);
+    // Sunlit Warm Leaf-Green Companion (refs 31, 46)
+    vec3 sprL = vec3(0.865, 0.645, 0.725), sprS = vec3(0.625, 0.365, 0.485), sprD = vec3(0.285, 0.125, 0.225);
+    vec3 sumL = vec3(0.535, 0.725, 0.325), sumS = vec3(0.185, 0.475, 0.275), sumD = vec3(0.046, 0.145, 0.108);
+    vec3 autL = vec3(0.885, 0.715, 0.225), autS = vec3(0.665, 0.425, 0.105), autD = vec3(0.305, 0.145, 0.058);
+    vec3 winL = vec3(0.82, 0.87, 0.93), winS = vec3(0.45, 0.57, 0.74), winD = vec3(0.16, 0.26, 0.42);
   `,
   maple: /* glsl */ `
-    // Lush Deeper Olive-Meadow Broadleaf Companion
-    vec3 sprL = vec3(0.635, 0.745, 0.285), sprS = vec3(0.375, 0.515, 0.162), sprD = vec3(0.128, 0.210, 0.058);
-    vec3 sumL = vec3(0.642, 0.718, 0.242), sumS = vec3(0.372, 0.478, 0.132), sumD = vec3(0.122, 0.192, 0.048);
-    vec3 autL = vec3(0.895, 0.435, 0.215), autS = vec3(0.665, 0.195, 0.110), autD = vec3(0.295, 0.072, 0.065);
-    vec3 winL = vec3(0.84, 0.88, 0.95), winS = vec3(0.52, 0.62, 0.78), winD = vec3(0.22, 0.30, 0.46);
+    // Deep Lush Forest-Teal Broadleaf Companion (refs 30, 46)
+    vec3 sprL = vec3(0.375, 0.645, 0.345), sprS = vec3(0.125, 0.395, 0.255), sprD = vec3(0.034, 0.120, 0.098);
+    vec3 sumL = vec3(0.355, 0.625, 0.330), sumS = vec3(0.115, 0.375, 0.245), sumD = vec3(0.032, 0.115, 0.094);
+    vec3 autL = vec3(0.845, 0.395, 0.205), autS = vec3(0.585, 0.175, 0.112), autD = vec3(0.235, 0.068, 0.072);
+    vec3 winL = vec3(0.82, 0.87, 0.93), winS = vec3(0.45, 0.57, 0.74), winD = vec3(0.16, 0.26, 0.42);
   `,
 };
 
@@ -114,15 +149,21 @@ function patch(mat, p) {
 
       float skyTopLum = dot(uAtmoSkyTop, vec3(0.2126, 0.7152, 0.0722));
       float skyMidLum = dot(uAtmoSkyMid, vec3(0.2126, 0.7152, 0.0722));
-      float duskFactor = 1.0 - smoothstep(0.08, 0.34, mix(skyTopLum, skyMidLum, 0.55));
+      float duskFactor = 1.0 - smoothstep(0.06, 0.28, mix(skyTopLum, skyMidLum, 0.55));
 
       vec3 sunSrgb = pow(clamp(uAtmoSunColor, vec3(0.05), vec3(1.2)), vec3(0.454545));
-      vec3 sunWarmth = mix(vec3(1.0), sunSrgb * 1.03, 0.36 * (1.0 - uSeason.w * 0.6));
-      vec3 duskTint = vec3(0.36, 0.43, 0.68);
+      vec3 sunWarmth = mix(vec3(1.0), sunSrgb * 1.04, 0.32 * (1.0 - uSeason.w * 0.6));
+      vec3 duskTint = vec3(0.32, 0.42, 0.68);
+
+      // Crisp world-space Voronoi flat-brush gouache dab (refs 30, 31, 36, 46)
+      vec2 dabCoord = vToonWPos.xz * 1.35 + vec2(vToonWPos.y * 1.15, -vToonWPos.y * 0.75);
+      float dabCell = gouacheDab2D(dabCoord).x;
+      float dabFine = gouacheDab2D(dabCoord * 2.6 + vec2(5.3, 2.7)).x;
+      float dabVal = (dabCell * 0.65 + dabFine * 0.35) - 0.5;
 
       ${p.isCanopy ? /* glsl */ `
         // ====================================================================
-        // Cozy Country High-Contrast Volumetric Puff Foliage + Subsurface Glow
+        // HakimiHamizi Flat-Brush Chunky Gouache Foliage (refs 30, 31, 46)
         // ====================================================================
         vec3 worldFormN  = normalize(vMacroCrown.xyz);
         float heightLift = vMacroCrown.w;
@@ -139,110 +180,116 @@ function patch(mat, p) {
         vec3 texSrgb = pow(clamp(diffuseColor.rgb, vec3(0.02), vec3(1.25)), vec3(0.454545));
         float texLum = dot(texSrgb, vec3(0.29, 0.59, 0.12));
         float twigMask = 1.0 - smoothstep(0.20, 0.38, texLum);
-        float leafMicro = clamp(0.80 + (texLum - 0.54) * 0.72 + puffJitter * 0.05, 0.68, 1.18);
+        float leafMicro = clamp(0.86 + (texLum - 0.54) * 0.48 + dabVal * 0.24, 0.72, 1.16);
 
         float ndl = dot(worldFormN, uSunBakeDir);
-        // Use real directional shadow + baked canopy depth so distant trees ALSO keep rich dark shadows!
-        float realSun = smoothstep(0.16, 0.56, rawSunRatio);
-        float effectiveSunVis = min(deepSunVis, mix(0.15, 1.0, realSun)) * (1.0 - duskFactor * 0.74);
+        float realSun = smoothstep(0.16, 0.48, rawSunRatio);
+        float effectiveSunVis = min(deepSunVis, mix(0.12, 1.0, realSun)) * (1.0 - duskFactor * 0.74);
 
-        // Crisp puff sculpting: sunlit upper-front half vs deep olive shaded lower-back half!
-        float wrapDiffuse = smoothstep(-0.14, 0.56, ndl + heightLift * 0.06 + puffJitter * 0.05);
-        float sunReach = clamp(wrapDiffuse * (0.14 + 0.86 * effectiveSunVis) * (1.0 - hollowAO * 0.42), 0.0, 1.0);
+        // CRISP, HARD-EDGED 4-step gouache brush bands (like stacked opaque dabs in ref 31!)
+        float wrapRaw = clamp((ndl + 0.28 + heightLift * 0.18 + puffJitter * 0.10 + dabVal * 0.28), 0.0, 1.0);
+        float litVal  = wrapRaw * (0.18 + 0.82 * effectiveSunVis) * (1.0 - hollowAO * 0.34);
+        float band1   = smoothstep(0.16, 0.21, litVal);
+        float band2   = smoothstep(0.36, 0.42, litVal);
+        float band3   = smoothstep(0.58, 0.64, litVal);
 
         float innerDepth = clamp(
-          hollowAO * 0.92 + max(0.0, -worldFormN.y) * 0.30 + (1.0 - heightLift) * 0.18 + (1.0 - exp(-leafDepthTau * 0.34)) * 0.24,
+          hollowAO * 0.96 + max(0.0, -worldFormN.y) * 0.34 + (1.0 - heightLift) * 0.24 + (1.0 - exp(-leafDepthTau * 0.40)) * 0.28,
           0.0, 1.0
         );
 
-        vec3 shdSrgb = mix(colMid, colDeep, smoothstep(0.05, 0.88, innerDepth));
-        vec3 litSrgb = mix(colMid, colLight, smoothstep(0.18, 0.88, sunReach));
-        vec3 leafSrgb = mix(shdSrgb, litSrgb, sunReach) * leafMicro;
+        vec3 shdSrgb = mix(colDeep, colMid * 0.78, smoothstep(0.65, 0.20, innerDepth));
+        vec3 leafSrgb = mix(shdSrgb, colMid * 1.05, band1);
+        leafSrgb = mix(leafSrgb, colLight, band2);
+        leafSrgb = mix(leafSrgb, colLight * vec3(1.16, 1.14, 0.92), band3 * tipMask);
+        leafSrgb *= leafMicro;
 
-        leafSrgb = mix(leafSrgb, vec3(0.17, 0.13, 0.09) * (0.55 + 0.45 * sunReach), twigMask * 0.82);
+        leafSrgb = mix(leafSrgb, vec3(0.12, 0.11, 0.095) * (0.50 + 0.50 * band1), twigMask * 0.86);
 
-        // Delicate backlit golden-chartreuse rim translucency ONLY on outer sunlit tips
+        // Subtle sunlit leaf-tip translucency
         vec3 V = normalize(cameraPosition - vToonWPos);
-        float backSun = pow(clamp(dot(-V, uSunBakeDir), 0.0, 1.0), 2.8);
-        float rimSun  = pow(1.0 - abs(dot(worldFormN, V)), 2.0) * max(0.0, ndl + 0.25);
-        float sssAmt  = (backSun * 0.65 + rimSun * 0.35) * effectiveSunVis * tipMask * (1.0 - hollowAO * 0.80) * (1.0 - uSeason.w * 0.7);
-        leafSrgb += colLight * vec3(1.08, 1.06, 0.68) * sssAmt * 0.22;
+        float backSun = pow(clamp(dot(-V, uSunBakeDir), 0.0, 1.0), 3.0);
+        float sssAmt  = backSun * effectiveSunVis * tipMask * (1.0 - hollowAO * 0.85) * (1.0 - uSeason.w * 0.7);
+        leafSrgb += colLight * vec3(1.04, 1.10, 0.76) * sssAmt * 0.16;
 
         leafSrgb = mix(leafSrgb, leafSrgb * duskTint, duskFactor * 0.80);
 
-        vec3 canopyLin = pow(clamp(leafSrgb, vec3(0.003), vec3(1.12)), vec3(2.2));
+        vec3 canopyLin = pow(clamp(leafSrgb, vec3(0.003), vec3(1.08)), vec3(2.2));
         reflectedLight.directDiffuse = canopyLin;
         reflectedLight.indirectDiffuse = vec3(0.0);
       ` : /* glsl */ `
         // ====================================================================
-        // Cozy Country Meadow Turf, 75k Tall Grass Blades, 3D Flowers & Bark
+        // HakimiHamizi Earthy Summer Grass, Ground, Wildflowers & Weathered Timber
         // ====================================================================
-        float nPatch = wcFbm3(vToonWPos / 3.8) - 0.5;
-        float combinedSun = min(smoothstep(0.14, 0.52, rawSunRatio), deepSunVis) * (1.0 - duskFactor * 0.68);
-        float inSun = smoothstep(0.16, 0.54, combinedSun + nPatch * 0.06);
+        float nPatch = wcFbm3(vToonWPos / 4.2) - 0.5;
+        float combinedSun = min(smoothstep(0.14, 0.48, rawSunRatio), deepSunVis) * (1.0 - duskFactor * 0.68);
+        // Crisp painterly cast-shadow boundary
+        float inSun = smoothstep(0.26, 0.36, combinedSun + dabVal * 0.14 + nPatch * 0.06);
 
         float nearSoil = 1.0 - smoothstep(0.08, 1.25, max(0.0, vToonLocalY));
-        float rootContact = mix(1.0, contactAO, ${p.isBark ? 'nearSoil * 0.68' : '0.62'});
-        float aoFactor = clamp(1.0 - ((1.0 - skyAO) * 0.36 + (1.0 - rootContact) * 0.38), 0.44, 1.0);
+        float rootContact = mix(1.0, contactAO, ${p.isBark ? 'nearSoil * 0.70' : '0.64'});
+        float aoFactor = clamp(1.0 - ((1.0 - skyAO) * 0.38 + (1.0 - rootContact) * 0.40), 0.42, 1.0);
 
         vec3 sumBase = diffuseColor.rgb;
         vec3 baseSrgb = pow(clamp(sumBase, vec3(0.006), vec3(1.25)), vec3(0.454545));
         float baseGrey = dot(baseSrgb, vec3(0.299, 0.587, 0.114));
 
         ${(p.isGround || p.isGrass) ? /* glsl */ `
-          float turfVar = clamp(baseGrey / 0.56, 0.62, 1.36);
+          // Earthy, natural HakimiHamizi sage-olive-emerald summer grass (refs 30, 36, 46)
+          // ZERO neon lime green! Quantized painterly brush variation across grass patches.
+          float turfVar = clamp(baseGrey / 0.56, 0.68, 1.24);
+          float dabStep = floor(clamp(0.5 + dabVal * 0.95 + nPatch * 0.5, 0.0, 0.99) * 3.0) / 2.0;
 
-          vec3 sprSunC = vec3(0.485, 0.665, 0.235) * turfVar * sunWarmth;
-          vec3 sprShdC = vec3(0.195, 0.335, 0.118) * (0.74 + 0.26 * turfVar);
+          vec3 sprSunC = mix(vec3(0.285, 0.470, 0.195), vec3(0.395, 0.565, 0.225), dabStep) * turfVar * sunWarmth;
+          vec3 sprShdC = mix(vec3(0.075, 0.205, 0.145), vec3(0.115, 0.265, 0.175), dabStep) * (0.78 + 0.22 * turfVar);
 
-          // Cozy Country Summer Meadow: rich olive-chartreuse sunlit grass & deep olive shadows!
-          vec3 sumSunC = vec3(0.542, 0.668, 0.202) * turfVar * sunWarmth;
-          vec3 sumShdC = vec3(0.192, 0.302, 0.090) * (0.72 + 0.28 * turfVar);
+          vec3 sumSunC = mix(vec3(0.275, 0.455, 0.185), vec3(0.385, 0.545, 0.215), dabStep) * turfVar * sunWarmth;
+          vec3 sumShdC = mix(vec3(0.070, 0.195, 0.138), vec3(0.105, 0.252, 0.168), dabStep) * (0.78 + 0.22 * turfVar);
 
-          vec3 autSunC = vec3(0.655, 0.565, 0.225) * turfVar * sunWarmth;
-          vec3 autShdC = vec3(0.275, 0.275, 0.135) * (0.72 + 0.28 * turfVar);
+          vec3 autSunC = mix(vec3(0.525, 0.465, 0.195), vec3(0.645, 0.545, 0.225), dabStep) * turfVar * sunWarmth;
+          vec3 autShdC = mix(vec3(0.185, 0.225, 0.135), vec3(0.235, 0.275, 0.155), dabStep) * (0.78 + 0.22 * turfVar);
 
-          vec3 winSunC = vec3(0.90, 0.93, 0.96);
-          vec3 winShdC = vec3(0.56, 0.66, 0.82);
+          vec3 winSunC = vec3(0.86, 0.89, 0.92);
+          vec3 winShdC = vec3(0.46, 0.59, 0.76);
 
           vec3 meadowSun = sprSunC * uSeason.x + sumSunC * uSeason.y + autSunC * uSeason.z + winSunC * uSeason.w;
           vec3 meadowShd = sprShdC * uSeason.x + sumShdC * uSeason.y + autShdC * uSeason.z + winShdC * uSeason.w;
 
-          meadowSun *= (1.0 + nPatch * 0.08 * (1.0 - uSeason.w));
-
           vec3 meadowSrgb = mix(meadowShd, meadowSun, inSun) * mix(0.76, 1.0, aoFactor);
           meadowSrgb = mix(meadowSrgb, meadowSrgb * duskTint, duskFactor * 0.80);
 
-          vec3 surfWash = pow(clamp(meadowSrgb, vec3(0.004), vec3(1.12)), vec3(2.2));
+          vec3 surfWash = pow(clamp(meadowSrgb, vec3(0.004), vec3(1.06)), vec3(2.2));
         ` : p.isFoliage ? /* glsl */ `
-          // 3D Sculpted Lupines, Daisies, Catkin Reeds & 3D Multi-Leaf Shrubs
+          // 3D Sculpted Wildflowers, Reeds & Ghibli Emerald Shrubs with crisp gouache steps
           vec3 worldSurfN = normalize((vec4(geometryNormal, 0.0) * viewMatrix).xyz);
-          float ndlFol = smoothstep(-0.35, 0.65, dot(worldSurfN, uSunBakeDir));
-          float folLit = clamp((0.25 + 0.75 * ndlFol) * (0.22 + 0.78 * inSun), 0.0, 1.0);
+          float ndlFol = smoothstep(-0.18, 0.32, dot(worldSurfN, uSunBakeDir) + dabVal * 0.22);
+          float folLit = smoothstep(0.28, 0.38, (0.24 + 0.76 * ndlFol) * (0.20 + 0.80 * inSun));
 
-          vec3 autFol = mix(baseSrgb, vec3(0.84, 0.56, 0.22), 0.30 * clamp(1.2 - abs(baseSrgb.r - baseSrgb.b) * 2.0, 0.0, 1.0));
-          vec3 winFol = mix(baseSrgb * 0.75, vec3(0.88, 0.91, 0.96), 0.72);
-          vec3 folBase = baseSrgb * (uSeason.x + uSeason.y) + autFol * uSeason.z + winFol * uSeason.w;
+          vec3 autFol = mix(baseSrgb, vec3(0.82, 0.52, 0.20), 0.30 * clamp(1.2 - abs(baseSrgb.r - baseSrgb.b) * 2.0, 0.0, 1.0));
+          vec3 winFol = mix(baseSrgb * 0.75, vec3(0.86, 0.89, 0.94), 0.72);
+          vec3 folBase = (baseSrgb * (uSeason.x + uSeason.y) + autFol * uSeason.z + winFol * uSeason.w) * (1.0 + dabVal * 0.14);
 
-          vec3 folSun = folBase * 1.06 * sunWarmth;
-          vec3 folShd = folBase * vec3(0.42, 0.48, 0.38);
+          vec3 folSun = folBase * 1.04 * sunWarmth;
+          vec3 folShd = folBase * vec3(0.30, 0.42, 0.40);
           vec3 folSrgb = mix(folShd, folSun, folLit) * mix(0.76, 1.0, aoFactor);
           folSrgb = mix(folSrgb, folSrgb * duskTint, duskFactor * 0.80);
 
-          vec3 surfWash = pow(clamp(folSrgb, vec3(0.004), vec3(1.12)), vec3(2.2));
+          vec3 surfWash = pow(clamp(folSrgb, vec3(0.004), vec3(1.06)), vec3(2.2));
         ` : /* glsl */ `
-          vec3 propSun = baseSrgb * 1.04 * sunWarmth;
-          vec3 propShd = baseSrgb * vec3(0.44, 0.46, 0.50);
+          // Weathered timber bridge, barn, fence & bark: painted gouache dabs + airy cool slate-blue architectural shade
+          vec3 dBase = baseSrgb * (1.0 + dabVal * 0.16);
+          vec3 propSun = dBase * 1.08 * sunWarmth;
+          vec3 propShd = dBase * vec3(0.58, 0.64, 0.74);
           vec3 worldSurfN = normalize((vec4(geometryNormal, 0.0) * viewMatrix).xyz);
-          float ndlProp = clamp(dot(worldSurfN, uSunBakeDir) * 0.5 + 0.5, 0.0, 1.0);
-          float propLit = clamp(inSun * (0.32 + 0.68 * ndlProp), 0.0, 1.0);
+          float ndlProp = smoothstep(-0.14, 0.36, dot(worldSurfN, uSunBakeDir) + dabVal * 0.16);
+          float propLit = smoothstep(0.22, 0.34, inSun * (0.32 + 0.68 * ndlProp));
 
-          vec3 propSrgb = mix(propShd, propSun, propLit) * mix(0.74, 1.0, aoFactor);
+          vec3 propSrgb = mix(propShd, propSun, propLit) * mix(0.82, 1.0, aoFactor);
           float snowCap = smoothstep(0.38, 0.72, worldSurfN.y) * uSeason.w;
-          propSrgb = mix(propSrgb, mix(vec3(0.60, 0.70, 0.85), vec3(0.95, 0.96, 0.98), inSun), snowCap * 0.85);
+          propSrgb = mix(propSrgb, mix(vec3(0.54, 0.66, 0.82), vec3(0.92, 0.94, 0.96), inSun), snowCap * 0.85);
           propSrgb = mix(propSrgb, propSrgb * duskTint, duskFactor * 0.80);
 
-          vec3 surfWash = pow(clamp(propSrgb, vec3(0.003), vec3(1.12)), vec3(2.2));
+          vec3 surfWash = pow(clamp(propSrgb, vec3(0.004), vec3(1.06)), vec3(2.2));
         `}
 
         surfWash += reflectedLight.directDiffuse * duskFactor * 0.35 * sumBase;
@@ -276,11 +323,10 @@ function patch(mat, p) {
     ` + shader.vertexShader;
 
     if (p.isGrass) {
-      // Scale grass blade height cleanly inside <begin_vertex> BEFORE <project_vertex> declares mvPosition!
       vs = vs.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-         transformed.y *= (0.96 * uSeason.x + 1.12 * uSeason.y + 0.86 * uSeason.z + 0.22 * uSeason.w);`
+         transformed.y *= (0.98 * uSeason.x + 1.16 * uSeason.y + 0.86 * uSeason.z + 0.22 * uSeason.w);`
       );
     }
 
@@ -316,6 +362,7 @@ function patch(mat, p) {
          varying float vToonLocalY;
          ${p.isCanopy ? 'varying vec4 vMacroCrown;\nvarying vec4 vCrownWash;' : ''}
          uniform float uIsRefractionPass;
+         ${GLSL_GOUACHE_DAB}
          ${GLSL_FOREST_BAKE_PARS}`
       )
       .replace(
@@ -333,7 +380,7 @@ function patch(mat, p) {
 
   const tag = p.isCanopy ? `c-${p.speciesRole}` : p.isBark ? 'b' : p.isGrass ? 'gr' : p.isGround ? 'gd' : p.isFoliage ? 'fl' : 'p';
   mat.customProgramCacheKey = function () {
-    return `cozy-country-v2-${tag}-${prevKey ? prevKey.call(this) : mat.type}`;
+    return `hakimi-gouache-v2-${tag}-${prevKey ? prevKey.call(this) : mat.type}`;
   };
   mat.needsUpdate = true;
 }

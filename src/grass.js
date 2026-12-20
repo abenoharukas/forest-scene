@@ -158,10 +158,10 @@ function buildBlade(ang, lean, height, baseOff) {
     if (k < SEG) p.push(cx - px * w, y, cz - pz * w, cx + px * w, y, cz + pz * w);
     else p.push(cx, y, cz);
 
-    // Rich dark-olive grass root transitioning to warm sunlit golden-chartreuse tips
-    const r = THREE.MathUtils.lerp(GRASS_ROOT * 0.84, 1.38, t);
-    const g = THREE.MathUtils.lerp(GRASS_ROOT * 0.90, 1.28, t);
-    const b = THREE.MathUtils.lerp(GRASS_ROOT * 0.80, 0.70, t);
+    // Rich deep-emerald grass root transitioning to fresh sunlit summer green tips (refs 30, 33, 46)
+    const r = THREE.MathUtils.lerp(GRASS_ROOT * 0.78, 1.08, t);
+    const g = THREE.MathUtils.lerp(GRASS_ROOT * 0.94, 1.32, t);
+    const b = THREE.MathUtils.lerp(GRASS_ROOT * 0.88, 0.76, t);
     cols.push(r, g, b);
     if (k < SEG) cols.push(r, g, b);
   }
