@@ -447,30 +447,59 @@ function makeSkyDome(forestBake) {
         return vec3(bestCenter, skyHash21(bestCell * 1.7 + vec2(3.1, 8.7)));
       }
 
-      // Organic billowing Ghibli cumulus cloud towers (refs 30, 31, 46 — rounded cauliflower puffs, NEVER blocky polygons!)
+      // Sculpted circular cauliflower cumulus puffs (refs 30, 31, 14, 46 — discrete round puffs, NEVER a flat ramp!)
+      float cloudPuff(vec2 p, vec2 c, vec2 r) {
+        vec2 d = (p - c) / r;
+        return 1.0 - dot(d, d);
+      }
+
       float cumulusCluster(float az, float el, float drift) {
-        float a = az + drift;
-        // 5 distinct sculptural cumulus towers with wide open Prussian-cerulean sky between them
-        float t1 = exp(-pow(sin((a - 0.55) * 0.5), 2.0) * 16.0) * 0.31;
-        float t2 = exp(-pow(sin((a + 1.15) * 0.5), 2.0) * 13.0) * 0.35;
-        float t3 = exp(-pow(sin((a - 2.25) * 0.5), 2.0) * 15.0) * 0.29;
-        float t4 = exp(-pow(sin((a + 2.65) * 0.5), 2.0) * 19.0) * 0.25;
-        float t5 = exp(-pow(sin((a - 1.45) * 0.5), 2.0) * 24.0) * 0.23;
-        float towerH = max(max(t1, t2), max(max(t3, t4), t5));
-        if (towerH < 0.035) return 0.0;
+        // Wrap azimuth seamlessly into [-PI, PI]
+        float a = mod(az + drift + 3.14159265, 6.2831853) - 3.14159265;
+        vec2 p = vec2(a, el);
+        float d = -1.0;
 
-        // Multi-scale organic cauliflower billows (smooth rounded lobes like Kazuo Oga / HakimiHamizi)
-        vec2 p = vec2(a * 3.8, el * 8.2);
-        float b1 = 1.0 - abs(skyNoise(p * 1.15 + vec2(2.3, 0.7)) * 2.0 - 1.0);
-        float b2 = 1.0 - abs(skyNoise(p * 2.45 - vec2(4.1, 2.2)) * 2.0 - 1.0);
-        float b3 = 1.0 - abs(skyNoise(p * 5.20 + vec2(1.5, 5.4)) * 2.0 - 1.0);
-        float b4 = skyNoise(p * 11.5 - vec2(7.3, 3.1)); // fine brush-tip edge tooth
-        float puff = b1 * 0.50 + b2 * 0.28 + b3 * 0.15 + b4 * 0.07;
+        // Tower 1 (Hero multi-lobed HakimiHamizi cauliflower cumulus right-center in valley view)
+        d = max(d, cloudPuff(p, vec2(-1.42, 0.075), vec2(0.11, 0.055)));
+        d = max(d, cloudPuff(p, vec2(-1.29, 0.115), vec2(0.12, 0.070)));
+        d = max(d, cloudPuff(p, vec2(-1.17, 0.175), vec2(0.095, 0.068)));
+        d = max(d, cloudPuff(p, vec2(-1.06, 0.235), vec2(0.085, 0.065)));
+        d = max(d, cloudPuff(p, vec2(-1.01, 0.285), vec2(0.058, 0.048)));
+        d = max(d, cloudPuff(p, vec2(-0.96, 0.205), vec2(0.088, 0.064)));
+        d = max(d, cloudPuff(p, vec2(-0.87, 0.145), vec2(0.105, 0.066)));
+        d = max(d, cloudPuff(p, vec2(-0.77, 0.095), vec2(0.100, 0.055)));
+        d = max(d, cloudPuff(p, vec2(-1.12, 0.110), vec2(0.140, 0.075)));
+        d = max(d, cloudPuff(p, vec2(-0.95, 0.105), vec2(0.135, 0.072)));
 
-        float topEdge = towerH * (0.76 + 0.42 * puff);
-        float botEdge = 0.022 + (1.0 - puff) * 0.022;
-        float inside = smoothstep(botEdge, botEdge + 0.024, el) * (1.0 - smoothstep(topEdge - 0.018, topEdge + 0.005, el));
-        return inside * smoothstep(0.30, 0.44, puff + (1.0 - el / max(topEdge, 0.05)) * 0.34);
+        // Tower 2 (Left-mid cumulus behind valley ridge)
+        d = max(d, cloudPuff(p, vec2(0.48, 0.085), vec2(0.11, 0.055)));
+        d = max(d, cloudPuff(p, vec2(0.60, 0.145), vec2(0.095, 0.065)));
+        d = max(d, cloudPuff(p, vec2(0.69, 0.210), vec2(0.078, 0.060)));
+        d = max(d, cloudPuff(p, vec2(0.79, 0.150), vec2(0.092, 0.062)));
+        d = max(d, cloudPuff(p, vec2(0.89, 0.095), vec2(0.105, 0.055)));
+        d = max(d, cloudPuff(p, vec2(0.68, 0.100), vec2(0.130, 0.068)));
+
+        // Tower 3 (Far back-right cumulus)
+        d = max(d, cloudPuff(p, vec2(-2.36, 0.090), vec2(0.11, 0.055)));
+        d = max(d, cloudPuff(p, vec2(-2.22, 0.155), vec2(0.095, 0.064)));
+        d = max(d, cloudPuff(p, vec2(-2.12, 0.210), vec2(0.072, 0.055)));
+        d = max(d, cloudPuff(p, vec2(-2.02, 0.125), vec2(0.095, 0.060)));
+
+        // Tower 4 (Opposite horizon cumulus)
+        d = max(d, cloudPuff(p, vec2(2.12, 0.095), vec2(0.11, 0.055)));
+        d = max(d, cloudPuff(p, vec2(2.26, 0.165), vec2(0.092, 0.062)));
+        d = max(d, cloudPuff(p, vec2(2.38, 0.110), vec2(0.100, 0.058)));
+
+        if (d < -0.58) return 0.0;
+
+        // Crisp multi-scale cauliflower gouache billow edge (refs 30, 31, 46!)
+        vec2 np = vec2(a * 14.0, el * 30.0);
+        float sc1 = 1.0 - abs(skyNoise(np) * 2.0 - 1.0);
+        float sc2 = 1.0 - abs(skyNoise(np * 2.4 + vec2(3.1, 1.7)) * 2.0 - 1.0);
+        float detail = (sc1 * 0.58 + sc2 * 0.42 - 0.50) * 0.56;
+
+        float botClip = smoothstep(0.020, 0.048, el);
+        return smoothstep(-0.06, 0.14, d + detail) * botClip;
       }
 
       void main() {
@@ -495,46 +524,45 @@ function makeSkyDome(forestBake) {
         c += uSkySunCol * pow(sunCos, 12.0) * 0.04;
         c += uSkySunCol * pow(sunCos, 54.0) * 0.10;
 
-        // 2. Organic Billowing Cumulus Towers with Crisp 5-Step Gouache Value Bands (refs 30, 31, 46)
+        // 2. Sculpted Billowing Cumulus Towers with Crisp 5-Step Gouache Value Bands (refs 30, 31, 14, 46)
         float tSlow = ${forestBake ? 'mod(uAtmoTime, 3600.0) * 0.0025' : '0.0'};
-        // Tiny fine-brush edge wobble (NOT huge low-poly cells!)
-        vec2 edgeWobble = (vec2(skyNoise(vec2(az * 48.0, h * 110.0)), skyNoise(vec2(az * 48.0 + 9.2, h * 110.0 - 4.7))) - 0.5) * vec2(0.006, 0.004);
+        vec2 edgeWobble = (vec2(skyNoise(vec2(az * 48.0, h * 110.0)), skyNoise(vec2(az * 48.0 + 9.2, h * 110.0 - 4.7))) - 0.5) * vec2(0.005, 0.003);
         float qAz = az + edgeWobble.x;
         float qEl = h + edgeWobble.y;
 
         float cloudMask = cumulusCluster(qAz, qEl, tSlow);
-        if (cloudMask > 0.32 && dir.y > 0.0) {
+        if (cloudMask > 0.22 && dir.y > 0.0) {
           float sunAz = atan(sDir.z, sDir.x);
-          float azShift = sign(sin(sunAz - qAz)) * 0.038;
-          float cAbove = cumulusCluster(qAz + azShift, qEl + 0.022, tSlow);
-          float cHigh  = cumulusCluster(qAz + azShift * 1.8, qEl + 0.048, tSlow);
+          float azShift = sign(sin(sunAz - qAz)) * 0.045;
+          float cAbove = cumulusCluster(qAz + azShift, qEl + 0.024, tSlow);
+          float cHigh  = cumulusCluster(qAz + azShift * 1.9, qEl + 0.052, tSlow);
 
-          // Internal painterly gouache brush dabs inside the billowing puffs
-          float internalPuff = skyFbm(vec2(qAz * 13.0, qEl * 30.0));
+          // Strong sculpted shadow bellies + bright sunlit cauliflower crests (refs 30, 31, 46!)
+          float internalPuff = skyFbm(vec2(qAz * 15.0, qEl * 34.0));
           float fineDab = skyVoronoi(vec2(qAz * 46.0, qEl * 120.0)).z - 0.5;
           float litRaw = clamp(
-            (cloudMask - cAbove * 0.58 - cHigh * 0.28) * 1.38
-            + qEl * 1.48
-            + (internalPuff - 0.48) * 0.68
+            (cloudMask - cAbove * 0.72 - cHigh * 0.32) * 1.15
+            + qEl * 0.62
+            + (internalPuff - 0.50) * 0.72
             + fineDab * 0.14,
             0.0, 1.0
           );
 
-          // 5-step exact ref 30/31/46 linear-space gouache cloud palette
+          // 5-step exact ref 30/31/46 linear-space gouache cloud palette (cool slate bellies -> warm cream rims)
           float skyLum = clamp(dot(mid, vec3(0.2126, 0.7152, 0.0722)) * 2.8, 0.22, 1.0);
-          vec3 c0 = mix(vec3(0.06, 0.10, 0.17), vec3(0.14, 0.22, 0.33), skyLum); // cool slate belly
-          vec3 c1 = mix(vec3(0.14, 0.19, 0.27), vec3(0.27, 0.37, 0.47), skyLum); // mid blue-grey
-          vec3 c2 = mix(vec3(0.28, 0.31, 0.36), vec3(0.45, 0.51, 0.54), skyLum); // warm dove-grey
-          vec3 c3 = mix(vec3(0.46, 0.44, 0.44), vec3(0.67, 0.70, 0.68), skyLum); // chalky off-white
-          vec3 c4 = mix(vec3(0.64, 0.56, 0.50), vec3(0.81, 0.83, 0.78), skyLum) * mix(vec3(1.0), uSkySunCol * 1.04, 0.24);
+          vec3 c0 = mix(vec3(0.07, 0.12, 0.20), vec3(0.18, 0.29, 0.42), skyLum); // cool slate-blue belly
+          vec3 c1 = mix(vec3(0.15, 0.22, 0.32), vec3(0.32, 0.43, 0.54), skyLum); // mid cool blue-grey
+          vec3 c2 = mix(vec3(0.28, 0.33, 0.40), vec3(0.49, 0.56, 0.60), skyLum); // dove-grey transition
+          vec3 c3 = mix(vec3(0.46, 0.46, 0.47), vec3(0.69, 0.72, 0.71), skyLum); // chalky off-white
+          vec3 c4 = mix(vec3(0.64, 0.58, 0.52), vec3(0.84, 0.86, 0.82), skyLum) * mix(vec3(1.0), uSkySunCol * 1.04, 0.24);
 
           vec3 cloudCol = c0;
-          cloudCol = mix(cloudCol, c1, smoothstep(0.18, 0.24, litRaw));
-          cloudCol = mix(cloudCol, c2, smoothstep(0.40, 0.46, litRaw));
-          cloudCol = mix(cloudCol, c3, smoothstep(0.62, 0.68, litRaw));
-          cloudCol = mix(cloudCol, c4, smoothstep(0.80, 0.86, litRaw));
+          cloudCol = mix(cloudCol, c1, smoothstep(0.16, 0.22, litRaw));
+          cloudCol = mix(cloudCol, c2, smoothstep(0.36, 0.42, litRaw));
+          cloudCol = mix(cloudCol, c3, smoothstep(0.58, 0.64, litRaw));
+          cloudCol = mix(cloudCol, c4, smoothstep(0.76, 0.82, litRaw));
 
-          c = mix(c, cloudCol, smoothstep(0.35, 0.46, cloudMask));
+          c = mix(c, cloudCol, smoothstep(0.26, 0.38, cloudMask));
         }
 
         // 3. Organic Dark Ink-Green Forested Mountain Ridge Silhouette (refs 30, 46 — zero staircase blocks!)

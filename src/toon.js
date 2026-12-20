@@ -69,33 +69,33 @@ const GLSL_GOUACHE_DAB = /* glsl */ `
 
 const ROLE_PALETTES = {
   spruce: /* glsl */ `
-    // Lush HakimiHamizi viridian-emerald evergreen cones (refs 30 left, 46 center)
-    vec3 sprL = vec3(0.325, 0.620, 0.355), sprS = vec3(0.125, 0.375, 0.250), sprD = vec3(0.042, 0.155, 0.125);
-    vec3 sumL = vec3(0.315, 0.605, 0.345), sumS = vec3(0.115, 0.355, 0.240), sumD = vec3(0.038, 0.145, 0.118);
-    vec3 autL = vec3(0.285, 0.525, 0.315), autS = vec3(0.112, 0.315, 0.220), autD = vec3(0.042, 0.135, 0.110);
+    // HakimiHamizi sunlit fresh viridian evergreens (refs 30 left, 46 center: dark teal = SHADOW ONLY!)
+    vec3 sprL = vec3(0.395, 0.735, 0.405), sprS = vec3(0.135, 0.505, 0.335), sprD = vec3(0.045, 0.185, 0.150);
+    vec3 sumL = vec3(0.375, 0.715, 0.395), sumS = vec3(0.125, 0.485, 0.325), sumD = vec3(0.042, 0.175, 0.145);
+    vec3 autL = vec3(0.325, 0.585, 0.345), autS = vec3(0.120, 0.375, 0.255), autD = vec3(0.045, 0.155, 0.125);
     float snowFrost = smoothstep(0.32, 0.85, worldFormN.y * 0.65 + heightLift * 0.45);
     vec3 winL = mix(vec3(0.205, 0.365, 0.305), vec3(0.88, 0.91, 0.94), snowFrost * 0.78);
     vec3 winS = mix(vec3(0.095, 0.205, 0.195), vec3(0.50, 0.62, 0.78), snowFrost * 0.65);
     vec3 winD = vec3(0.040, 0.098, 0.110);
   `,
   beech: /* glsl */ `
-    // Hero HakimiHamizi Viridian-Emerald Broadleaf (refs 30 right, 31, 46)
-    vec3 sprL = vec3(0.455, 0.715, 0.355), sprS = vec3(0.145, 0.445, 0.275), sprD = vec3(0.038, 0.135, 0.105);
-    vec3 sumL = vec3(0.435, 0.695, 0.340), sumS = vec3(0.135, 0.425, 0.265), sumD = vec3(0.036, 0.125, 0.098);
+    // Hero HakimiHamizi Vibrant Sunlit Emerald-Mint Broadleaf (refs 31, 46, 47)
+    vec3 sprL = vec3(0.505, 0.835, 0.415), sprS = vec3(0.165, 0.585, 0.365), sprD = vec3(0.052, 0.205, 0.160);
+    vec3 sumL = vec3(0.485, 0.815, 0.395), sumS = vec3(0.155, 0.565, 0.355), sumD = vec3(0.048, 0.195, 0.155);
     vec3 autL = vec3(0.825, 0.585, 0.205), autS = vec3(0.525, 0.305, 0.118), autD = vec3(0.195, 0.098, 0.068);
     vec3 winL = vec3(0.82, 0.87, 0.93), winS = vec3(0.45, 0.57, 0.74), winD = vec3(0.16, 0.26, 0.42);
   `,
   ginkgo: /* glsl */ `
-    // Sunlit Warm Leaf-Green Companion (refs 31, 46)
+    // Luminous Sunlit Yellow-Green Crown Companion (refs 31 top-left, 46 top-right)
     vec3 sprL = vec3(0.865, 0.645, 0.725), sprS = vec3(0.625, 0.365, 0.485), sprD = vec3(0.285, 0.125, 0.225);
-    vec3 sumL = vec3(0.535, 0.725, 0.325), sumS = vec3(0.185, 0.475, 0.275), sumD = vec3(0.046, 0.145, 0.108);
+    vec3 sumL = vec3(0.585, 0.845, 0.375), sumS = vec3(0.215, 0.605, 0.335), sumD = vec3(0.055, 0.210, 0.150);
     vec3 autL = vec3(0.885, 0.715, 0.225), autS = vec3(0.665, 0.425, 0.105), autD = vec3(0.305, 0.145, 0.058);
     vec3 winL = vec3(0.82, 0.87, 0.93), winS = vec3(0.45, 0.57, 0.74), winD = vec3(0.16, 0.26, 0.42);
   `,
   maple: /* glsl */ `
-    // Deep Lush Forest-Teal Broadleaf Companion (refs 30, 46)
-    vec3 sprL = vec3(0.375, 0.645, 0.345), sprS = vec3(0.125, 0.395, 0.255), sprD = vec3(0.034, 0.120, 0.098);
-    vec3 sumL = vec3(0.355, 0.625, 0.330), sumS = vec3(0.115, 0.375, 0.245), sumD = vec3(0.032, 0.115, 0.094);
+    // Fresh Viridian-Emerald Broadleaf Companion (refs 31, 46)
+    vec3 sprL = vec3(0.445, 0.785, 0.405), sprS = vec3(0.145, 0.545, 0.355), sprD = vec3(0.048, 0.195, 0.158);
+    vec3 sumL = vec3(0.425, 0.765, 0.390), sumS = vec3(0.135, 0.525, 0.345), sumD = vec3(0.044, 0.185, 0.152);
     vec3 autL = vec3(0.845, 0.395, 0.205), autS = vec3(0.585, 0.175, 0.112), autD = vec3(0.235, 0.068, 0.072);
     vec3 winL = vec3(0.82, 0.87, 0.93), winS = vec3(0.45, 0.57, 0.74), winD = vec3(0.16, 0.26, 0.42);
   `,
@@ -180,28 +180,28 @@ function patch(mat, p) {
         vec3 texSrgb = pow(clamp(diffuseColor.rgb, vec3(0.02), vec3(1.25)), vec3(0.454545));
         float texLum = dot(texSrgb, vec3(0.29, 0.59, 0.12));
         float twigMask = 1.0 - smoothstep(0.20, 0.38, texLum);
-        float leafMicro = clamp(0.86 + (texLum - 0.54) * 0.48 + dabVal * 0.24, 0.72, 1.16);
+        float leafMicro = clamp(0.84 + (texLum - 0.50) * 0.62 + dabVal * 0.20, 0.68, 1.24);
 
         float ndl = dot(worldFormN, uSunBakeDir);
-        float realSun = smoothstep(0.16, 0.48, rawSunRatio);
-        float effectiveSunVis = min(deepSunVis, mix(0.12, 1.0, realSun)) * (1.0 - duskFactor * 0.74);
+        float realSun = smoothstep(0.14, 0.44, rawSunRatio);
+        float effectiveSunVis = min(deepSunVis, mix(0.16, 1.0, realSun)) * (1.0 - duskFactor * 0.74);
 
-        // CRISP, HARD-EDGED 4-step gouache brush bands (like stacked opaque dabs in ref 31!)
-        float wrapRaw = clamp((ndl + 0.28 + heightLift * 0.18 + puffJitter * 0.10 + dabVal * 0.28), 0.0, 1.0);
-        float litVal  = wrapRaw * (0.18 + 0.82 * effectiveSunVis) * (1.0 - hollowAO * 0.34);
-        float band1   = smoothstep(0.16, 0.21, litVal);
+        // CRISP 4-step HakimiHamizi gouache bands: ~25% deep shadow, ~45% vibrant emerald, ~30% sunlit mint/lime!
+        float wrapRaw = clamp((ndl + 0.36 + heightLift * 0.20 + puffJitter * 0.12 + dabVal * 0.24), 0.0, 1.0);
+        float litVal  = wrapRaw * (0.22 + 0.78 * effectiveSunVis) * (1.0 - hollowAO * 0.20);
+        float band1   = smoothstep(0.14, 0.19, litVal);
         float band2   = smoothstep(0.36, 0.42, litVal);
-        float band3   = smoothstep(0.58, 0.64, litVal);
+        float band3   = smoothstep(0.58, 0.65, litVal);
 
         float innerDepth = clamp(
-          hollowAO * 0.96 + max(0.0, -worldFormN.y) * 0.34 + (1.0 - heightLift) * 0.24 + (1.0 - exp(-leafDepthTau * 0.40)) * 0.28,
+          hollowAO * 0.88 + max(0.0, -worldFormN.y) * 0.28 + (1.0 - heightLift) * 0.18 + (1.0 - exp(-leafDepthTau * 0.32)) * 0.22,
           0.0, 1.0
         );
 
-        vec3 shdSrgb = mix(colDeep, colMid * 0.78, smoothstep(0.65, 0.20, innerDepth));
-        vec3 leafSrgb = mix(shdSrgb, colMid * 1.05, band1);
+        vec3 shdSrgb = mix(colDeep, colMid * 0.72, smoothstep(0.68, 0.22, innerDepth));
+        vec3 leafSrgb = mix(shdSrgb, colMid * 1.04, band1);
         leafSrgb = mix(leafSrgb, colLight, band2);
-        leafSrgb = mix(leafSrgb, colLight * vec3(1.16, 1.14, 0.92), band3 * tipMask);
+        leafSrgb = mix(leafSrgb, colLight * vec3(1.18, 1.14, 0.96), band3 * (0.45 + 0.55 * tipMask));
         leafSrgb *= leafMicro;
 
         leafSrgb = mix(leafSrgb, vec3(0.12, 0.11, 0.095) * (0.50 + 0.50 * band1), twigMask * 0.86);
@@ -240,11 +240,11 @@ function patch(mat, p) {
           float turfVar = clamp(baseGrey / 0.56, 0.68, 1.24);
           float dabStep = floor(clamp(0.5 + dabVal * 0.95 + nPatch * 0.5, 0.0, 0.99) * 3.0) / 2.0;
 
-          vec3 sprSunC = mix(vec3(0.285, 0.470, 0.195), vec3(0.395, 0.565, 0.225), dabStep) * turfVar * sunWarmth;
-          vec3 sprShdC = mix(vec3(0.075, 0.205, 0.145), vec3(0.115, 0.265, 0.175), dabStep) * (0.78 + 0.22 * turfVar);
+          vec3 sprSunC = mix(vec3(0.355, 0.610, 0.225), vec3(0.505, 0.740, 0.265), dabStep) * turfVar * sunWarmth;
+          vec3 sprShdC = mix(vec3(0.100, 0.295, 0.190), vec3(0.150, 0.375, 0.230), dabStep) * (0.78 + 0.22 * turfVar);
 
-          vec3 sumSunC = mix(vec3(0.275, 0.455, 0.185), vec3(0.385, 0.545, 0.215), dabStep) * turfVar * sunWarmth;
-          vec3 sumShdC = mix(vec3(0.070, 0.195, 0.138), vec3(0.105, 0.252, 0.168), dabStep) * (0.78 + 0.22 * turfVar);
+          vec3 sumSunC = mix(vec3(0.345, 0.595, 0.215), vec3(0.495, 0.725, 0.255), dabStep) * turfVar * sunWarmth;
+          vec3 sumShdC = mix(vec3(0.095, 0.285, 0.185), vec3(0.145, 0.365, 0.225), dabStep) * (0.78 + 0.22 * turfVar);
 
           vec3 autSunC = mix(vec3(0.525, 0.465, 0.195), vec3(0.645, 0.545, 0.225), dabStep) * turfVar * sunWarmth;
           vec3 autShdC = mix(vec3(0.185, 0.225, 0.135), vec3(0.235, 0.275, 0.155), dabStep) * (0.78 + 0.22 * turfVar);

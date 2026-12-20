@@ -80,27 +80,14 @@ function drawPointedLeaf(ctx, x, y, ang, len, wid, fillHex, veinHex = null, alph
 }
 
 // ============================================================================
-// 1. HakimiHamizi / Ghibli Chunky Gouache Broadleaf Cluster (`makeCozyBroadleafTexture`)
-//    Lush, opaque-centered billowing foliage cushion built from broad flat-brush
-//    rounded gouache leaf-dabs (refs 30, 31, 46 — zero sparse spiky twig holes!).
+// 1. HakimiHamizi Directional Branching Broadleaf Spray (`makeCozyBroadleafTexture`)
+//    Matches refs 47 (right), 30 (top), 46 (top), 31:
+//    - Grows directionally from a dark-umber twig petiole at bottom (v=0) into
+//      7 asymmetric branching twigs clothed in crisp individual pointed gouache
+//      leaves & 3-leaf outer tips — real sky pockets, ZERO circular clay balls!
 // ============================================================================
-function drawGouacheDab(ctx, x, y, ang, rx, ry, fillHex, alpha = 0.995) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(ang);
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = fillHex;
-  ctx.beginPath();
-  ctx.moveTo(-rx, 0);
-  ctx.bezierCurveTo(-rx * 0.85, -ry * 1.05, rx * 0.55, -ry * 1.02, rx, 0);
-  ctx.bezierCurveTo(rx * 0.55, ry * 1.02, -rx * 0.85, ry * 1.05, -rx, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-}
-
 export function makeCozyBroadleafTexture(
-  palette = ['#1b4d34', '#2c7844', '#56a64c', '#82c45e']
+  palette = ['#1b5a3c', '#2e864c', '#5eb858', '#96d86c']
 ) {
   const S = 512;
   const c = canvas(S, S);
@@ -112,67 +99,85 @@ export function makeCozyBroadleafTexture(
   const cTip = new THREE.Color(palette[3] || palette[2]);
   const tmp = new THREE.Color();
 
-  // Pass 1: Plush, solid opaque billowing cloud-dome heart (eliminates sparse noisy holes!)
-  const heartLobes = [
-    { x: 256, y: 276, r: 122 },
-    { x: 178, y: 266, r: 96 },
-    { x: 334, y: 264, r: 96 },
-    { x: 214, y: 194, r: 92 },
-    { x: 298, y: 192, r: 92 },
-    { x: 256, y: 162, r: 86 },
+  // Expressive dark-umber branching twigs growing upward from petiole base (256, 468)
+  ctx.strokeStyle = '#241a12';
+  ctx.lineCap = 'round';
+  const twigs = [
+    { x0: 256, y0: 472, x1: 256, y1: 112, w: 5.5, n: 10 }, // central leader twig
+    { x0: 256, y0: 416, x1: 118, y1: 318, w: 3.8, n: 7 },  // lower-left sweeping twig
+    { x0: 256, y0: 408, x1: 394, y1: 312, w: 3.8, n: 7 },  // lower-right sweeping twig
+    { x0: 256, y0: 342, x1: 102, y1: 214, w: 3.4, n: 8 },  // mid-left wide twig
+    { x0: 256, y0: 336, x1: 410, y1: 208, w: 3.4, n: 8 },  // mid-right wide twig
+    { x0: 256, y0: 248, x1: 158, y1: 128, w: 2.8, n: 6 },  // upper-left fork
+    { x0: 256, y0: 242, x1: 356, y1: 124, w: 2.8, n: 6 },  // upper-right fork
   ];
-  for (const lb of heartLobes) {
-    for (let k = 0; k < 14; k++) {
-      const a = Math.random() * Math.PI * 2;
-      const d = Math.random() * lb.r * 0.56;
-      const rx = 38 + Math.random() * 24;
-      const ry = rx * (0.64 + Math.random() * 0.18);
-      tmp.copy(cDeep).lerp(cMid, 0.25 + Math.random() * 0.45);
-      tmp.offsetHSL((Math.random() - 0.5) * 0.012, 0, (Math.random() - 0.5) * 0.03);
-      drawGouacheDab(ctx, lb.x + Math.cos(a) * d, lb.y + Math.sin(a) * d, a + (Math.random() - 0.5) * 0.8, rx, ry, `#${tmp.getHexString()}`);
+
+  for (const tw of twigs) {
+    ctx.lineWidth = tw.w;
+    ctx.beginPath();
+    ctx.moveTo(tw.x0, tw.y0);
+    ctx.quadraticCurveTo((tw.x0 + tw.x1) * 0.5, (tw.y0 + tw.y1) * 0.5 + 14, tw.x1, tw.y1);
+    ctx.stroke();
+  }
+
+  // Pass 1: Deeper shadow-layer leaves tucked closer to twig forks (gives layered depth!)
+  for (const tw of twigs) {
+    const baseAng = Math.atan2(tw.y1 - tw.y0, tw.x1 - tw.x0);
+    for (let i = 1; i < tw.n; i++) {
+      const f = i / tw.n;
+      const px = tw.x0 + (tw.x1 - tw.x0) * f;
+      const py = tw.y0 + (tw.y1 - tw.y0) * f;
+      for (const side of [-1, 1]) {
+        const ang = baseAng + side * (0.62 + Math.random() * 0.36);
+        const len = (36 + Math.random() * 18) * (1.06 - f * 0.24);
+        const wid = len * (0.42 + Math.random() * 0.10);
+        tmp.copy(cDeep).lerp(cMid, 0.22 + f * 0.34 + Math.random() * 0.18);
+        tmp.offsetHSL((Math.random() - 0.5) * 0.014, 0, (Math.random() - 0.5) * 0.03);
+        drawPointedLeaf(ctx, px, py, ang, len, wid, `#${tmp.getHexString()}`, null, 0.99);
+      }
     }
   }
 
-  // Pass 2: Mid-layer chunky flat-brush gouache dabs sculpting billowing sub-clusters (ref 31!)
-  const midClusters = [
-    { x: 140, y: 292, count: 9, rad: 46 },
-    { x: 372, y: 288, count: 9, rad: 46 },
-    { x: 136, y: 204, count: 9, rad: 44 },
-    { x: 376, y: 200, count: 9, rad: 44 },
-    { x: 192, y: 132, count: 9, rad: 42 },
-    { x: 320, y: 130, count: 9, rad: 42 },
-    { x: 256, y: 112, count: 10, rad: 44 },
-    { x: 256, y: 220, count: 12, rad: 62 },
-  ];
-  for (const cl of midClusters) {
-    const outAng = Math.atan2(cl.y - 260, cl.x - 256);
-    for (let k = 0; k < cl.count; k++) {
-      const a = outAng + (Math.random() - 0.5) * 2.2;
-      const d = Math.random() * cl.rad;
-      const rx = 32 + Math.random() * 20;
-      const ry = rx * (0.58 + Math.random() * 0.16);
-      tmp.copy(cMid).lerp(cLit, 0.25 + Math.random() * 0.55);
-      tmp.offsetHSL((Math.random() - 0.5) * 0.014, 0, (Math.random() - 0.5) * 0.035);
-      drawGouacheDab(ctx, cl.x + Math.cos(a) * d, cl.y + Math.sin(a) * d, a, rx, ry, `#${tmp.getHexString()}`);
+  // Pass 2: Main vibrant emerald gouache leaves alternating along each twig
+  for (const tw of twigs) {
+    const baseAng = Math.atan2(tw.y1 - tw.y0, tw.x1 - tw.x0);
+    for (let i = 1; i <= tw.n; i++) {
+      const f = i / tw.n;
+      const px = tw.x0 + (tw.x1 - tw.x0) * f + (Math.random() - 0.5) * 10;
+      const py = tw.y0 + (tw.y1 - tw.y0) * f + (Math.random() - 0.5) * 10;
+      const side = i % 2 === 0 ? 1 : -1;
+      for (let k = 0; k < 2; k++) {
+        const sgn = k === 0 ? side : -side;
+        const ang = baseAng + sgn * (0.45 + Math.random() * 0.42);
+        const len = (34 + Math.random() * 18) * (1.08 - f * 0.22);
+        const wid = len * (0.38 + Math.random() * 0.10);
+        tmp.copy(cMid).lerp(cLit, 0.24 + f * 0.44 + Math.random() * 0.22);
+        tmp.offsetHSL((Math.random() - 0.5) * 0.015, 0, (Math.random() - 0.5) * 0.035);
+        drawPointedLeaf(ctx, px, py, ang, len, wid, `#${tmp.getHexString()}`, null, 0.99);
+      }
+    }
+
+    // Crisp feathery 3-leaf terminal sprig at every twig tip (silhouette detail!)
+    for (let j = -1; j <= 1; j++) {
+      const ang = baseAng + j * 0.44 + (Math.random() - 0.5) * 0.16;
+      const len = (j === 0 ? 38 : 30) + Math.random() * 12;
+      const wid = len * 0.36;
+      tmp.copy(cLit).lerp(cTip, 0.40 + Math.random() * 0.55);
+      drawPointedLeaf(ctx, tw.x1, tw.y1, ang, len, wid, `#${tmp.getHexString()}`, null, 0.99);
     }
   }
 
-  // Pass 3: Scalloped outer rim clusters of chunky 3-4 leaf gouache bursts (ref 31 crisp painterly silhouette!)
-  const rimCount = 26;
-  for (let i = 0; i < rimCount; i++) {
-    const t = i / rimCount;
-    const ang = -Math.PI * 1.18 + t * Math.PI * 1.36;
-    const rxHull = 178 + Math.sin(i * 3.1) * 18;
-    const ryHull = 166 + Math.cos(i * 2.7) * 16;
-    const cx = 256 + Math.cos(ang) * rxHull;
-    const cy = 248 + Math.sin(ang) * ryHull;
-    for (let j = 0; j < 3; j++) {
-      const la = ang + (j - 1) * 0.52 + (Math.random() - 0.5) * 0.22;
-      const rx = 24 + Math.random() * 14;
-      const ry = rx * (0.52 + Math.random() * 0.14);
-      tmp.copy(cLit).lerp(cTip, 0.30 + Math.random() * 0.65);
-      tmp.offsetHSL((Math.random() - 0.5) * 0.015, 0, (Math.random() - 0.5) * 0.035);
-      drawGouacheDab(ctx, cx + Math.cos(la) * 14, cy + Math.sin(la) * 14, la, rx, ry, `#${tmp.getHexString()}`);
+  // Pass 3: Sunlit leaf-tip accents scattered along upper half of spray
+  for (const tw of twigs) {
+    const baseAng = Math.atan2(tw.y1 - tw.y0, tw.x1 - tw.x0);
+    for (let k = 0; k < 3; k++) {
+      const f = 0.48 + Math.random() * 0.46;
+      const px = tw.x0 + (tw.x1 - tw.x0) * f + (Math.random() - 0.5) * 18;
+      const py = tw.y0 + (tw.y1 - tw.y0) * f + (Math.random() - 0.5) * 16;
+      const ang = baseAng + (Math.random() - 0.5) * 1.1;
+      const len = 24 + Math.random() * 13;
+      tmp.copy(cLit).lerp(cTip, 0.52 + Math.random() * 0.46);
+      drawPointedLeaf(ctx, px, py, ang, len, len * 0.38, `#${tmp.getHexString()}`, null, 0.99);
     }
   }
 
@@ -181,12 +186,13 @@ export function makeCozyBroadleafTexture(
 }
 
 // ============================================================================
-// 2. HakimiHamizi Lush Billowing Evergreen Foliage Tuft (`makeCozyPineBoughTexture`)
-//    Plush, full-bodied Ghibli cypress/cedar painterly tuft (refs 30 left & 46
-//    center — dense billowing viridian clusters, ZERO bare horizontal sticks!).
+// 2. HakimiHamizi Sweeping Japanese Cedar Bough Frond (`makeCozyPineBoughTexture`)
+//    Matches refs 30 (left evergreen spires) & 46 (center evergreen):
+//    - Grows directionally from bough attachment (256, 472) into a wide,
+//      feathery 7-rib Japanese cedar frond fan with serrated needle tufts!
 // ============================================================================
 export function makeCozyPineBoughTexture(
-  palette = ['#133828', '#226240', '#489452']
+  palette = ['#144530', '#247248', '#52aa58']
 ) {
   const S = 512;
   const c = canvas(S, S);
@@ -197,57 +203,67 @@ export function makeCozyPineBoughTexture(
   const cLit = new THREE.Color(palette[2]);
   const tmp = new THREE.Color();
 
-  // Pass 1: Solid opaque tapered evergreen puff body (bottom broad -> top pointed flame)
-  for (let row = 0; row < 10; row++) {
-    const t = row / 9;
-    const cy = 415 - t * 305;
-    const halfW = (1.0 - Math.pow(t, 1.15) * 0.78) * 142 + 24;
-    const nDabs = Math.max(4, Math.round(9 - t * 4));
-    for (let k = 0; k < nDabs; k++) {
-      const f = nDabs === 1 ? 0 : (k / (nDabs - 1)) * 2 - 1;
-      const bx = 256 + f * halfW * (0.85 + Math.random() * 0.20);
-      const by = cy + (Math.random() - 0.5) * 26;
-      const ang = -Math.PI * 0.5 + f * 0.55 + (Math.random() - 0.5) * 0.35;
-      const rx = (38 + Math.random() * 18) * (1.05 - t * 0.32);
-      const ry = rx * (0.64 + Math.random() * 0.16);
-      tmp.copy(cDark).lerp(cMid, 0.22 + t * 0.35 + Math.random() * 0.22);
-      drawGouacheDab(ctx, bx, by, ang, rx, ry, `#${tmp.getHexString()}`);
+  // Central woody bough rib + 6 lateral cedar frond ribs fanning upward/outward
+  ctx.strokeStyle = '#231a12';
+  ctx.lineCap = 'round';
+  const ribs = [
+    { x0: 256, y0: 472, x1: 256, y1: 68, w: 5.5, n: 12 },
+    { x0: 256, y0: 422, x1: 98, y1: 288, w: 3.6, n: 8 },
+    { x0: 256, y0: 416, x1: 414, y1: 282, w: 3.6, n: 8 },
+    { x0: 256, y0: 336, x1: 86, y1: 186, w: 3.2, n: 8 },
+    { x0: 256, y0: 330, x1: 426, y1: 182, w: 3.2, n: 8 },
+    { x0: 256, y0: 236, x1: 142, y1: 108, w: 2.6, n: 6 },
+    { x0: 256, y0: 232, x1: 370, y1: 104, w: 2.6, n: 6 },
+  ];
+
+  for (const rb of ribs) {
+    ctx.lineWidth = rb.w;
+    ctx.beginPath();
+    ctx.moveTo(rb.x0, rb.y0);
+    ctx.lineTo(rb.x1, rb.y1);
+    ctx.stroke();
+  }
+
+  // Pass 1: Deep forest-emerald dense back needle plumes along every rib (zero thin stick erosion!)
+  for (const rb of ribs) {
+    const baseAng = Math.atan2(rb.y1 - rb.y0, rb.x1 - rb.x0);
+    for (let i = 1; i <= rb.n; i++) {
+      const f = i / rb.n;
+      const px = rb.x0 + (rb.x1 - rb.x0) * f;
+      const py = rb.y0 + (rb.y1 - rb.y0) * f;
+      for (const side of [-1, 1]) {
+        const ang = baseAng + side * (0.46 + Math.random() * 0.32);
+        const len = (54 + Math.random() * 22) * (1.10 - f * 0.26);
+        const wid = len * 0.38;
+        tmp.copy(cDark).lerp(cMid, 0.18 + f * 0.34 + Math.random() * 0.16);
+        drawPointedLeaf(ctx, px, py, ang, len, wid, `#${tmp.getHexString()}`, null, 0.99);
+      }
     }
   }
 
-  // Pass 2: Layered billowing mid-viridian gouache tufts with scalloped evergreen silhouette
-  for (let row = 0; row < 12; row++) {
-    const t = row / 11;
-    const cy = 402 - t * 316;
-    const halfW = (1.0 - Math.pow(t, 1.12) * 0.80) * 158 + 18;
-    const nDabs = Math.max(3, Math.round(8 - t * 4));
-    for (let k = 0; k < nDabs; k++) {
-      const f = nDabs === 1 ? 0 : (k / (nDabs - 1)) * 2 - 1;
-      const bx = 256 + f * halfW * (0.88 + Math.random() * 0.18);
-      const by = cy + Math.abs(f) * 16 + (Math.random() - 0.5) * 18;
-      const ang = -Math.PI * 0.5 + f * 0.68 + (Math.random() - 0.5) * 0.28;
-      const rx = (32 + Math.random() * 15) * (1.02 - t * 0.30);
-      const ry = rx * (0.58 + Math.random() * 0.15);
-      tmp.copy(cMid).lerp(cLit, 0.20 + t * 0.45 + (1 - Math.abs(f)) * 0.22);
-      tmp.offsetHSL((Math.random() - 0.5) * 0.012, 0, (Math.random() - 0.5) * 0.03);
-      drawGouacheDab(ctx, bx, by, ang, rx, ry, `#${tmp.getHexString()}`);
+  // Pass 2: Feathery mid-emerald serrated needle bursts fanning outward
+  for (const rb of ribs) {
+    const baseAng = Math.atan2(rb.y1 - rb.y0, rb.x1 - rb.x0);
+    for (let i = 1; i <= rb.n; i++) {
+      const f = i / rb.n;
+      const px = rb.x0 + (rb.x1 - rb.x0) * f;
+      const py = rb.y0 + (rb.y1 - rb.y0) * f;
+      for (let j = -1; j <= 1; j++) {
+        const ang = baseAng + j * 0.40 + (Math.random() - 0.5) * 0.16;
+        const len = (44 + Math.random() * 18) * (1.08 - f * 0.24);
+        const wid = len * 0.35;
+        tmp.copy(cMid).lerp(cLit, 0.22 + f * 0.48 + Math.random() * 0.18);
+        tmp.offsetHSL((Math.random() - 0.5) * 0.012, 0, (Math.random() - 0.5) * 0.025);
+        drawPointedLeaf(ctx, px, py, ang, len, wid, `#${tmp.getHexString()}`, null, 0.99);
+      }
     }
-  }
 
-  // Pass 3: Sunlit top-crest painterly leaf bursts along the central spine & outer tips
-  for (let row = 0; row < 9; row++) {
-    const t = row / 8;
-    const cy = 370 - t * 295;
-    const halfW = (1.0 - t * 0.78) * 95;
-    for (let k = 0; k < 3; k++) {
-      const f = (k - 1) * (0.55 + Math.random() * 0.40);
-      const bx = 256 + f * halfW;
-      const by = cy + (Math.random() - 0.5) * 18;
-      const ang = -Math.PI * 0.5 + f * 0.45 + (Math.random() - 0.5) * 0.25;
-      const rx = (25 + Math.random() * 12) * (1.0 - t * 0.28);
-      const ry = rx * 0.58;
-      tmp.copy(cMid).lerp(cLit, 0.55 + t * 0.38);
-      drawGouacheDab(ctx, bx, by, ang, rx, ry, `#${tmp.getHexString()}`);
+    // Pointed feathery tip tuft at the end of every cedar rib
+    for (let j = -1; j <= 1; j++) {
+      const ang = baseAng + j * 0.32;
+      const len = (j === 0 ? 44 : 34) + Math.random() * 12;
+      tmp.copy(cMid).lerp(cLit, 0.58 + Math.random() * 0.36);
+      drawPointedLeaf(ctx, rb.x1, rb.y1, ang, len, len * 0.34, `#${tmp.getHexString()}`, null, 0.99);
     }
   }
 
