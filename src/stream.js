@@ -1081,14 +1081,14 @@ function buildWaterRibbon(uniforms, hasForestBake) {
                              * smoothstep(0.05, 0.25, depth);
 
           float rapidMix = streak1 * 0.42 + streak2 * 0.58;
-          float cascadeFroth = vWCascade * smoothstep(0.28, 0.76, rapidMix + vWCascade * 0.26) * (0.68 + 0.32 * bubbleMask);
-          float plungeFroth  = vWPlunge.x * smoothstep(0.40, 0.82, rapidMix + 0.10 * sin(vWPlunge.y * 14.0 - tW * 4.2))
+          float cascadeFroth = vWCascade * smoothstep(0.42, 0.84, rapidMix + vWCascade * 0.18) * (0.58 + 0.42 * bubbleMask);
+          float plungeFroth  = vWPlunge.x * smoothstep(0.48, 0.86, rapidMix + 0.10 * sin(vWPlunge.y * 14.0 - tW * 4.2))
                              * smoothstep(0.05, 0.22, depth);
 
           float bankBrush = (1.0 - smoothstep(0.03, 0.24, depth)) * smoothstep(0.008, 0.04, depth);
           float shoreWisps = bankBrush * smoothstep(0.58, 0.85, streak2) * (0.14 + 0.18 * rush);
 
-          float foamAlpha = clamp(silkyThreads * 0.78 + cascadeFroth * 0.60 + plungeFroth * 0.40 + shoreWisps, 0.0, 0.82);
+          float foamAlpha = clamp(silkyThreads * 0.72 + cascadeFroth * 0.46 + plungeFroth * 0.26 + shoreWisps, 0.0, 0.72);
 
           float foamSkyLum = clamp(dot(uSkyColor, vec3(0.2126, 0.7152, 0.0722)) * 1.65 + 0.18, 0.28, 1.0);
           vec3 foamShade = vec3(0.52, 0.60, 0.65) * foamSkyLum;

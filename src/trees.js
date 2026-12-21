@@ -6,6 +6,9 @@ import {
   makeBirchBarkTexture,
   makeGouacheTuftTexture,
   makePineTuftTexture,
+  makeGinkgoFanTexture,
+  makeWillowCurtainTexture,
+  makeMaplePalmateTexture,
 } from './textures.js';
 import {
   TREE_CELL,
@@ -15,20 +18,20 @@ import {
 } from './forestBake.js';
 
 // ============================================================================
-// Cozy Country Studio-Grade 3D Botanical Tree Engine (`src/trees.js`)
-//   1. Smooth Catmull-Rom Spline Wood Architecture (`appendSplineBranch`):
-//      Zero rigid straight pipe segments or polygonal kinks; smooth curved
-//      dark-umber trunks, low-forking ascending broadleaf limbs, and slender
-//      drooping conifer boughs tucked cleanly beneath needle pads.
-//   2. 3-Shell Fine-Leaf Multi-Puff Broadleaves (`beech`, `ginkgo`, `mapleOrange`,
-//      `sapling`, `farBeech`, `farGold`):
-//      - Compact `0.74m–1.16m` 3D cupped sprig rosettes across 9–11 sub-puffs:
-//        deep dark-olive interior shadow core (`hollow = 0.68..0.92`) + rich
-//        mid-olive body shell + crisp individual golden-chartreuse rim leaves.
-//   3. Plush 3D Drooping-Hood Conifer Pines (`spruce`, `tallSpruce`, `farSpruce`):
-//      - Curved boughs clothed continuously from trunk (`0.14`) to tip (`0.96`)
-//        in 3D arched conifer needle-hoods (cambered top pad + ±38° drooping
-//        side needle skirts + feathery tip fan) — zero bare horizontal sticks!
+// Anime Watercolor-Gouache Multi-Species 3D Botanical Tree Engine (`src/trees.js`)
+//   6 Distinct Non-Spherical Silhouettes:
+//   1. `ginkgo` / `farGold`: Tall stately columnar-pyramidal Golden Ginkgo
+//      with ascending 45° V-limbs & horizontal bilobed fan-leaf shelves.
+//   2. `willow`: Streamside Weeping Willow with leaning gnarled trunk, high
+//      arching umbrella boughs, and long vertical hanging willow curtains.
+//   3. `birch`: Multi-stem (2-3) curving white-barked Silver Birch with high,
+//      airy, delicate painterly leaf clusters and visible negative space.
+//   4. `mapleOrange` / `farMaple`: Sculptural low-forking Japanese Maple with
+//      sinuous dark limbs and wide, flat horizontal cascading palmate shelves.
+//   5. `beech` / `farBeech`: Wide-canopy spreading Zelkova/Beech with layered
+//      non-spherical umbrella pads.
+//   6. `spruce` / `tallSpruce` / `farSpruce`: Sparse tall Japanese Cedar spire
+//      accents on upper ridges.
 // ============================================================================
 
 const treeMaterials = [];
@@ -58,6 +61,11 @@ export function createTrees(scene, forestBake = null) {
     crack: 'rgba(18,12,8,1)',
     ridge: 'rgba(88,68,48,1)',
   });
+  const ginkgoBark = makeBarkTexture({
+    base: '#5a4e42',
+    crack: 'rgba(30,24,18,1)',
+    ridge: 'rgba(118,104,88,1)',
+  });
   const pineBark = makeBarkTexture({
     base: '#3a271b',
     crack: 'rgba(16,10,7,1)',
@@ -66,7 +74,11 @@ export function createTrees(scene, forestBake = null) {
   const birchBark = makeBirchBarkTexture();
 
   const broadleafTuft = makeGouacheTuftTexture(17);
+  const birchTuft = makeGouacheTuftTexture(41);
   const pineTuft = makePineTuftTexture(29);
+  const ginkgoTuft = makeGinkgoFanTexture(53);
+  const willowTuft = makeWillowCurtainTexture(71);
+  const mapleTuft = makeMaplePalmateTexture(89);
 
   const SPECIES_CONFIG = {
     spruce: {
@@ -77,6 +89,7 @@ export function createTrees(scene, forestBake = null) {
       detail: 'near',
       conifer: true,
       role: 'spruce',
+      habit: 'pine',
       baseRgb: [1.0, 1.0, 1.0],
       warmShift: [0.05, 0.05, 0.04],
     },
@@ -88,20 +101,21 @@ export function createTrees(scene, forestBake = null) {
       detail: 'near',
       conifer: true,
       role: 'spruce',
+      habit: 'pine',
       baseRgb: [0.96, 0.99, 0.97],
       warmShift: [0.05, 0.05, 0.04],
     },
-    sapling: {
-      meta: SPECIES_META.sapling,
+    birch: {
+      meta: SPECIES_META.birch,
       bark: birchBark,
-      tex: broadleafTuft,
+      tex: birchTuft,
       variants: 3,
-      detail: 'sapling',
+      detail: 'near',
       conifer: false,
-      role: 'beech',
+      role: 'birch',
       habit: 'birch',
-      baseRgb: [1.02, 1.02, 0.96],
-      warmShift: [0.07, 0.05, -0.04],
+      baseRgb: [1.02, 1.02, 0.97],
+      warmShift: [0.06, 0.05, -0.03],
     },
     beech: {
       meta: SPECIES_META.beech,
@@ -111,33 +125,45 @@ export function createTrees(scene, forestBake = null) {
       detail: 'near',
       conifer: false,
       role: 'beech',
-      habit: 'oval',
-      baseRgb: [1.02, 1.01, 0.97],
-      warmShift: [0.08, 0.05, -0.05],
+      habit: 'beech',
+      baseRgb: [1.01, 1.01, 0.97],
+      warmShift: [0.07, 0.05, -0.04],
     },
     ginkgo: {
       meta: SPECIES_META.ginkgo,
-      bark: birchBark,
-      tex: broadleafTuft,
+      bark: ginkgoBark,
+      tex: ginkgoTuft,
       variants: 3,
       detail: 'near',
       conifer: false,
       role: 'ginkgo',
-      habit: 'birch',
-      baseRgb: [1.04, 1.02, 0.95],
+      habit: 'ginkgo',
+      baseRgb: [1.04, 1.02, 0.94],
       warmShift: [0.07, 0.05, -0.05],
+    },
+    willow: {
+      meta: SPECIES_META.willow,
+      bark: darkUmberBark,
+      tex: willowTuft,
+      variants: 3,
+      detail: 'near',
+      conifer: false,
+      role: 'willow',
+      habit: 'willow',
+      baseRgb: [1.01, 1.03, 0.99],
+      warmShift: [0.05, 0.05, -0.02],
     },
     mapleOrange: {
       meta: SPECIES_META.mapleOrange,
-      bark: birchBark,
-      tex: broadleafTuft,
+      bark: darkUmberBark,
+      tex: mapleTuft,
       variants: 3,
       detail: 'near',
       conifer: false,
       role: 'maple',
-      habit: 'spreading',
-      baseRgb: [0.98, 1.01, 0.97],
-      warmShift: [0.07, 0.04, -0.04],
+      habit: 'maple',
+      baseRgb: [1.03, 0.99, 0.97],
+      warmShift: [0.07, 0.04, -0.03],
     },
     farSpruce: {
       meta: SPECIES_META.farSpruce,
@@ -147,6 +173,7 @@ export function createTrees(scene, forestBake = null) {
       detail: 'far',
       conifer: true,
       role: 'spruce',
+      habit: 'pine',
       baseRgb: [0.97, 0.99, 0.98],
       warmShift: [0.05, 0.05, 0.04],
     },
@@ -158,22 +185,43 @@ export function createTrees(scene, forestBake = null) {
       detail: 'far',
       conifer: false,
       role: 'beech',
-      habit: 'oval',
+      habit: 'beech',
       baseRgb: [1.0, 1.0, 0.96],
-      warmShift: [0.08, 0.05, -0.04],
+      warmShift: [0.07, 0.05, -0.04],
     },
     farGold: {
       meta: SPECIES_META.farGold,
-      bark: birchBark,
-      tex: broadleafTuft,
+      bark: ginkgoBark,
+      tex: ginkgoTuft,
       variants: 2,
       detail: 'far',
       conifer: false,
       role: 'ginkgo',
-      habit: 'birch',
-      baseRgb: [1.03, 1.01, 0.95],
+      habit: 'ginkgo',
+      baseRgb: [1.04, 1.01, 0.94],
       warmShift: [0.07, 0.05, -0.04],
     },
+    farMaple: {
+      meta: SPECIES_META.farMaple,
+      bark: darkUmberBark,
+      tex: mapleTuft,
+      variants: 2,
+      detail: 'far',
+      conifer: false,
+      role: 'maple',
+      habit: 'maple',
+      baseRgb: [1.02, 0.99, 0.96],
+      warmShift: [0.06, 0.04, -0.03],
+    },
+  };
+
+  const GROW_DISPATCH = {
+    pine: growCozyPineVariant,
+    beech: growCozyBroadleafVariant,
+    ginkgo: growGinkgoVariant,
+    willow: growWeepingWillowVariant,
+    birch: growSilverBirchVariant,
+    maple: growJapaneseMapleVariant,
   };
 
   const materials = [];
@@ -193,19 +241,19 @@ export function createTrees(scene, forestBake = null) {
 
     cfg.builtVariants = [];
     cfg.midVariants = [];
+    const growFn = GROW_DISPATCH[cfg.habit] || growCozyBroadleafVariant;
     for (let v = 0; v < cfg.variants; v++) {
       seedCounter += 7919;
-      const growFn = cfg.conifer ? growCozyPineVariant : growCozyBroadleafVariant;
       cfg.builtVariants.push(growFn(cfg.meta, {
         seed: seedCounter,
         detail: cfg.detail,
-        habit: cfg.habit || 'oval',
+        habit: cfg.habit || 'beech',
       }));
       if (cfg.detail === 'near') {
         cfg.midVariants.push(growFn(cfg.meta, {
           seed: seedCounter,
           detail: 'far',
-          habit: cfg.habit || 'oval',
+          habit: cfg.habit || 'beech',
         }));
       }
     }
@@ -213,8 +261,8 @@ export function createTrees(scene, forestBake = null) {
     materials.push(cfg.trunkMat, cfg.canopyMat);
   }
 
-  const NEAR_NAMES = ['spruce', 'tallSpruce', 'sapling', 'beech', 'ginkgo', 'mapleOrange'];
-  const FAR_NAMES = ['farSpruce', 'farBeech', 'farGold'];
+  const NEAR_NAMES = ['spruce', 'tallSpruce', 'birch', 'beech', 'ginkgo', 'willow', 'mapleOrange'];
+  const FAR_NAMES = ['farSpruce', 'farBeech', 'farGold', 'farMaple'];
 
   return {
     materials,
@@ -724,8 +772,8 @@ function growCozyBroadleafVariant(meta, { seed, detail = 'near', habit = 'oval' 
           radialSegs: isFar ? 4 : 5,
         });
 
-        const puffR = R * (0.32 + rand() * 0.10);
-        addPuffSubCrown(bTip, bMid, puffR, puffR * 0.78, puffR * 0.96, s === 1, false);
+        const puffR = R * (0.34 + rand() * 0.10);
+        addPuffSubCrown(bTip, bMid, puffR * 1.14, puffR * 0.62, puffR * 1.06, s === 1, false);
       }
     }
 
@@ -736,28 +784,480 @@ function growCozyBroadleafVariant(meta, { seed, detail = 'near', habit = 'oval' 
 
     const topTip = lPts[lPts.length - 1];
     const topMid = lPts[lPts.length - 2];
-    const topR = R * (0.38 + rand() * 0.12) * (li === 0 ? 1.12 : 0.96);
-    addPuffSubCrown(topTip, topMid, topR, topR * 0.84, topR * 0.98, false, false);
+    const topR = R * (0.40 + rand() * 0.12) * (li === 0 ? 1.14 : 0.96);
+    addPuffSubCrown(topTip, topMid, topR * 1.18, topR * 0.64, topR * 1.08, false, false);
   }
 
   // 3. One bold low offset limb for iconic asymmetrical silhouette with negative space under main crown!
   if (!isFar) {
     const lowAz = baseAz + 2.15 + (rand() - 0.5) * 0.5;
     const bStart = trunkPts[3].clone().lerp(forkPos, 0.65);
-    const reach = R * (0.58 + rand() * 0.22);
-    const bMid = bStart.clone().add(new THREE.Vector3(Math.cos(lowAz) * reach * 0.52, reach * 0.18, Math.sin(lowAz) * reach * 0.52));
-    const bTip = bMid.clone().add(new THREE.Vector3(Math.cos(lowAz) * reach * 0.48, reach * 0.12, Math.sin(lowAz) * reach * 0.48));
+    const reach = R * (0.64 + rand() * 0.22);
+    const bMid = bStart.clone().add(new THREE.Vector3(Math.cos(lowAz) * reach * 0.52, reach * 0.14, Math.sin(lowAz) * reach * 0.52));
+    const bTip = bMid.clone().add(new THREE.Vector3(Math.cos(lowAz) * reach * 0.48, reach * 0.08, Math.sin(lowAz) * reach * 0.48));
     appendSplineBranch(wood, [bStart, bMid, bTip], meta.trunkR * 0.34, 0.014, {
       tubularSegs: 5,
       radialSegs: 5,
     });
-    const lr = R * (0.34 + rand() * 0.08);
-    addPuffSubCrown(bTip, bMid, lr, lr * 0.72, lr * 0.92, true, false);
+    const lr = R * (0.36 + rand() * 0.08);
+    addPuffSubCrown(bTip, bMid, lr * 1.18, lr * 0.58, lr * 1.04, true, false);
   }
 
   const woodGeo = buildWoodGeometry(wood);
   const sprayGeo = buildSprayGeometry(meshData);
   return { woodGeo, sprayGeo };
+}
+
+// ============================================================================
+// A2. Golden Ginkgo (`growGinkgoVariant` — 银杏树)
+//     - Tall, stately straight-to-slightly-sinuous columnar trunk rising 88% of H
+//     - 6 tiered whorls of characteristic ascending 40°–55° V-shaped boughs
+//     - Layered horizontal-to-angled golden fan-leaf shelves with crisp sky gaps
+//       between tiers (unmistakable upright pyramidal-tiered Ginkgo silhouette!)
+// ============================================================================
+function growGinkgoVariant(meta, { seed, detail = 'near' }) {
+  const rand = localRng(seed);
+  const H = meta.crownTop;
+  const crownBase = meta.crownBase;
+  const crownSpan = H - crownBase;
+  const R = meta.radius * 1.05;
+  const isFar = detail === 'far';
+
+  const wood = createEmptyWoodBuffers();
+  const meshData = createEmptySprayBuffers();
+  const swayAng = rand() * Math.PI * 2;
+
+  const trunkAtY = (y) => {
+    const t = THREE.MathUtils.clamp(y / H, 0, 1);
+    const sway = Math.sin(t * Math.PI * 0.85) * 0.14;
+    return new THREE.Vector3(Math.cos(swayAng) * sway, y, Math.sin(swayAng) * sway);
+  };
+
+  // 1. Tall, straight stately Ginkgo main stem
+  const trunkPts = [];
+  for (let s = 0; s <= 6; s++) {
+    trunkPts.push(trunkAtY(-0.18 + (H * 0.88 + 0.18) * (s / 6)));
+  }
+  appendSplineBranch(wood, trunkPts, meta.trunkR * 1.32, 0.026, {
+    tubularSegs: isFar ? 6 : 9,
+    radialSegs: isFar ? 5 : 8,
+    rootFlare: true,
+    power: 0.80,
+  });
+
+  // 2. Ascending 42°–55° V-shaped boughs in 6 irregular pyramidal tiers
+  const nTiers = isFar ? 5 : 6;
+  const crownCenter = new THREE.Vector3(0, crownBase + crownSpan * 0.50, 0);
+
+  for (let ti = 0; ti < nTiers; ti++) {
+    const tf = ti / (nTiers - 1);
+    const yTier = crownBase + crownSpan * (0.06 + 0.74 * tf) + (rand() - 0.5) * 0.22;
+    // Classic Ginkgo profile: widest around lower-mid tier (tf ~ 0.25), tapering to airy spire
+    const profile = tf < 0.28 ? (0.86 + tf * 0.55) : Math.pow(1.0 - (tf - 0.28) * 0.82, 0.78);
+    const tierR = R * profile * (0.90 + rand() * 0.22);
+    const nLimbs = tf > 0.75 ? 3 : (isFar ? 4 : 5);
+    const baseAz = ti * 2.28 + rand() * 0.55;
+    const origin = trunkAtY(yTier);
+
+    for (let li = 0; li < nLimbs; li++) {
+      const az = baseAz + (li / nLimbs) * Math.PI * 2 + (rand() - 0.5) * 0.38;
+      const bLen = tierR * (0.84 + rand() * 0.34);
+      const lift = bLen * (0.58 + tf * 0.24 + (rand() - 0.5) * 0.12); // ascending V-angle!
+      const dx = Math.cos(az), dz = Math.sin(az);
+
+      const pMid = new THREE.Vector3(origin.x + dx * bLen * 0.54, origin.y + lift * 0.58, origin.z + dz * bLen * 0.54);
+      const pTip = new THREE.Vector3(origin.x + dx * bLen, origin.y + lift * 0.96, origin.z + dz * bLen);
+      appendSplineBranch(wood, [origin.clone(), pMid, pTip], Math.max(0.022, meta.trunkR * 0.42 * (1.0 - tf * 0.55)), 0.012, {
+        tubularSegs: isFar ? 3 : 5,
+        radialSegs: 4,
+      });
+
+      // Layered golden fan-leaf shelves along the ascending bough (wide & flat, zero balls!)
+      const nPads = isFar ? 2 : 3;
+      const tierJit = (rand() - 0.5) * 0.36;
+      for (let pi = 0; pi < nPads; pi++) {
+        const pf = nPads === 1 ? 0.72 : 0.36 + (pi / (nPads - 1)) * 0.66;
+        const anchor = new THREE.Vector3(
+          origin.x + dx * bLen * pf + (rand() - 0.5) * 0.20,
+          origin.y + lift * pf + (rand() - 0.5) * 0.16,
+          origin.z + dz * bLen * pf + (rand() - 0.5) * 0.20
+        );
+        const nrm = anchor.clone().sub(crownCenter).normalize().add(new THREE.Vector3(0, 0.36 + tf * 0.18, 0)).normalize();
+        const sz = Math.max(0.88, bLen * (0.68 - pf * 0.14) * (isFar ? 1.24 : 1.08));
+        appendTuftBillboard(meshData, {
+          anchor,
+          pivot: origin,
+          normal: nrm,
+          crownBase,
+          crownSpan,
+          maxCrownR: R,
+          width: sz * (1.42 + rand() * 0.22),
+          height: sz * (0.86 + rand() * 0.18),
+          rollAngle: (rand() - 0.5) * 0.55,
+          hollowBase: THREE.MathUtils.clamp(0.42 - pf * 0.26 - tf * 0.12, 0.02, 0.65),
+          keepRank: pi === nPads - 1 ? 0.12 : 0.35,
+          tierJitter: tierJit,
+          tipMask: THREE.MathUtils.clamp(0.36 + pf * 0.48 + tf * 0.18, 0.12, 1.0),
+        });
+      }
+    }
+  }
+
+  // 3. Sunlit ascending golden crown spire at top
+  const nTop = isFar ? 3 : 5;
+  for (let k = 0; k < nTop; k++) {
+    const f = k / Math.max(1, nTop - 1);
+    const y = H * (0.76 + f * 0.23);
+    const p = trunkAtY(y);
+    const sz = Math.max(0.85, R * (0.58 - f * 0.24));
+    appendTuftBillboard(meshData, {
+      anchor: new THREE.Vector3(p.x + (rand() - 0.5) * 0.22, y, p.z + (rand() - 0.5) * 0.22),
+      pivot: trunkAtY(H * 0.72),
+      normal: new THREE.Vector3((rand() - 0.5) * 0.35, 0.92, (rand() - 0.5) * 0.35).normalize(),
+      crownBase,
+      crownSpan,
+      maxCrownR: R,
+      width: sz * 1.18,
+      height: sz * 1.12,
+      rollAngle: (rand() - 0.5) * 0.45,
+      hollowBase: 0.04,
+      keepRank: 0.06,
+      tierJitter: 0.18,
+      tipMask: 0.94,
+    });
+  }
+
+  return { woodGeo: buildWoodGeometry(wood), sprayGeo: buildSprayGeometry(meshData) };
+}
+
+// ============================================================================
+// A3. Streamside Weeping Willow (`growWeepingWillowVariant` — 垂柳)
+//     - Gnarled leaning dark-umber trunk forking into wide high-arching boughs
+//     - Long, graceful, vertical cascading willow-curtain drapes hanging from
+//       every arching bough down toward the stream bank (`width < height`,
+//       near-zero rollAngle so strands stream naturally downward!)
+// ============================================================================
+function growWeepingWillowVariant(meta, { seed, detail = 'near' }) {
+  const rand = localRng(seed);
+  const H = meta.crownTop;
+  const crownBase = meta.crownBase;
+  const crownSpan = H - crownBase;
+  const R = meta.radius * 1.08;
+  const isFar = detail === 'far';
+
+  const wood = createEmptyWoodBuffers();
+  const meshData = createEmptySprayBuffers();
+
+  // 1. Gnarled, gently leaning streamside trunk
+  const leanAng = rand() * Math.PI * 2;
+  const leanAmp = 0.55 + rand() * 0.35;
+  const forkY = 2.6 + rand() * 0.65;
+  const trunkPts = [];
+  for (let s = 0; s <= 4; s++) {
+    const t = s / 4;
+    const bend = Math.sin(t * Math.PI * 0.78) * leanAmp;
+    trunkPts.push(new THREE.Vector3(
+      Math.cos(leanAng) * bend,
+      -0.20 + (forkY + 0.20) * t,
+      Math.sin(leanAng) * bend
+    ));
+  }
+  const forkPos = trunkPts[trunkPts.length - 1].clone();
+  appendSplineBranch(wood, trunkPts, meta.trunkR * 1.45, meta.trunkR * 0.84, {
+    tubularSegs: isFar ? 5 : 8,
+    radialSegs: isFar ? 5 : 8,
+    rootFlare: true,
+    power: 0.72,
+  });
+
+  // 2. 6 wide, high-arching umbrella boughs draped with vertical weeping willow curtains
+  const nBoughs = isFar ? 5 : 7;
+  const baseAz = rand() * Math.PI * 2;
+  const domeCenter = new THREE.Vector3(forkPos.x, forkY + crownSpan * 0.42, forkPos.z);
+
+  for (let bi = 0; bi < nBoughs; bi++) {
+    const az = baseAz + (bi / nBoughs) * Math.PI * 2 + (rand() - 0.5) * 0.36;
+    const reach = R * (0.82 + rand() * 0.32);
+    const archH = crownSpan * (0.48 + rand() * 0.24);
+    const dx = Math.cos(az), dz = Math.sin(az);
+
+    const pRise = new THREE.Vector3(forkPos.x + dx * reach * 0.36, forkPos.y + archH * 0.78, forkPos.z + dz * reach * 0.36);
+    const pCrest = new THREE.Vector3(forkPos.x + dx * reach * 0.74, forkPos.y + archH * 0.96, forkPos.z + dz * reach * 0.74);
+    const pDroop = new THREE.Vector3(forkPos.x + dx * reach * 1.02, forkPos.y + archH * 0.66, forkPos.z + dz * reach * 1.02);
+
+    appendSplineBranch(wood, [forkPos.clone(), pRise, pCrest, pDroop], meta.trunkR * 0.56, 0.018, {
+      tubularSegs: isFar ? 5 : 8,
+      radialSegs: isFar ? 4 : 6,
+    });
+
+    // Cascading vertical curtains hanging down along the arch & perimeter
+    const nCurtains = isFar ? 3 : 5;
+    const tierJit = (rand() - 0.5) * 0.32;
+    for (let ci = 0; ci < nCurtains; ci++) {
+      const f = (ci + 0.35) / nCurtains;
+      const sideOff = (ci % 2 === 0 ? 1 : -1) * (0.25 + rand() * 0.45);
+      const px = forkPos.x + dx * reach * (0.42 + f * 0.64) - dz * sideOff;
+      const pz = forkPos.z + dz * reach * (0.42 + f * 0.64) + dx * sideOff;
+      const topY = forkPos.y + archH * (0.98 - Math.pow(Math.abs(f - 0.42), 1.4) * 0.42);
+      const drapeH = (2.4 + rand() * 1.45) * (0.82 + f * 0.32);
+      const anchorY = Math.max(1.35 + drapeH * 0.45, topY - drapeH * 0.42);
+
+      const anchor = new THREE.Vector3(px, anchorY, pz);
+      const nrm = anchor.clone().sub(domeCenter).normalize().add(new THREE.Vector3(0, 0.26, 0)).normalize();
+
+      appendTuftBillboard(meshData, {
+        anchor,
+        pivot: pCrest,
+        normal: nrm,
+        crownBase,
+        crownSpan,
+        maxCrownR: R,
+        width: (1.15 + rand() * 0.45) * (isFar ? 1.18 : 1.05),
+        height: drapeH * (isFar ? 1.12 : 1.02),
+        // Keep roll near 0 so vertical weeping strands hang straight down!
+        rollAngle: (rand() - 0.5) * 0.14,
+        hollowBase: THREE.MathUtils.clamp(0.42 - f * 0.28, 0.04, 0.58),
+        keepRank: ci === nCurtains - 1 ? 0.10 : 0.32,
+        tierJitter: tierJit,
+        tipMask: THREE.MathUtils.clamp(0.45 + f * 0.45, 0.18, 1.0),
+      });
+    }
+  }
+
+  // 3. Soft airy crown cap curtains draping from the central dome crest
+  const nCap = isFar ? 3 : 5;
+  for (let k = 0; k < nCap; k++) {
+    const a = (k / nCap) * Math.PI * 2 + rand() * 0.6;
+    const r = R * (0.14 + rand() * 0.28);
+    const anchor = new THREE.Vector3(
+      forkPos.x + Math.cos(a) * r,
+      forkPos.y + crownSpan * (0.72 + rand() * 0.18),
+      forkPos.z + Math.sin(a) * r
+    );
+    appendTuftBillboard(meshData, {
+      anchor,
+      pivot: domeCenter,
+      normal: new THREE.Vector3(Math.cos(a) * 0.35, 0.88, Math.sin(a) * 0.35).normalize(),
+      crownBase,
+      crownSpan,
+      maxCrownR: R,
+      width: 1.55 + rand() * 0.45,
+      height: 2.25 + rand() * 0.65,
+      rollAngle: (rand() - 0.5) * 0.18,
+      hollowBase: 0.06,
+      keepRank: 0.08,
+      tierJitter: (rand() - 0.5) * 0.25,
+      tipMask: 0.88,
+    });
+  }
+
+  return { woodGeo: buildWoodGeometry(wood), sprayGeo: buildSprayGeometry(meshData) };
+}
+
+// ============================================================================
+// A4. Multi-Stem Silver Birch (`growSilverBirchVariant` — 多干白桦)
+//     - 2 to 3 slender, gracefully curving snow-white trunks from a shared root
+//     - High, airy, delicate painterly leaf clouds with generous negative space
+//       so the white lenticel trunks gleam cleanly against the valley!
+// ============================================================================
+function growSilverBirchVariant(meta, { seed, detail = 'near' }) {
+  const rand = localRng(seed);
+  const H = meta.crownTop;
+  const crownBase = meta.crownBase;
+  const crownSpan = H - crownBase;
+  const R = meta.radius;
+  const isFar = detail === 'far';
+
+  const wood = createEmptyWoodBuffers();
+  const meshData = createEmptySprayBuffers();
+  const crownCenter = new THREE.Vector3(0, crownBase + crownSpan * 0.62, 0);
+
+  const nStems = rand() > 0.42 ? 3 : 2;
+  const baseAz = rand() * Math.PI * 2;
+
+  for (let si = 0; si < nStems; si++) {
+    const sAz = baseAz + (si / nStems) * Math.PI * 2 + (rand() - 0.5) * 0.45;
+    const sH = H * (si === 0 ? 1.02 : (si === 1 ? 0.88 : 0.76)) * (0.94 + rand() * 0.12);
+    const outReach = (0.58 + rand() * 0.48) * (si === 0 ? 0.72 : 1.08);
+    const dx = Math.cos(sAz), dz = Math.sin(sAz);
+
+    // Slender curving white birch stem
+    const stemPts = [];
+    for (let k = 0; k <= 5; k++) {
+      const t = k / 5;
+      const curve = Math.pow(t, 0.82) * outReach;
+      const wiggle = Math.sin(t * Math.PI * 1.4) * 0.12;
+      stemPts.push(new THREE.Vector3(
+        dx * curve - dz * wiggle,
+        -0.16 + (sH * 0.88 + 0.16) * t,
+        dz * curve + dx * wiggle
+      ));
+    }
+    appendSplineBranch(wood, stemPts, meta.trunkR * (si === 0 ? 1.25 : 1.02), 0.016, {
+      tubularSegs: isFar ? 5 : 9,
+      radialSegs: isFar ? 5 : 7,
+      rootFlare: true,
+      power: 0.78,
+    });
+
+    // Delicate airy upper twigs & light leaf clouds on top 48% of each white stem
+    const nTwigs = isFar ? 3 : 5;
+    for (let ti = 0; ti < nTwigs; ti++) {
+      const tf = 0.50 + (ti / Math.max(1, nTwigs - 1)) * 0.46;
+      const segIdx = Math.min(4, Math.floor(tf * 4.99));
+      const bOrigin = stemPts[segIdx].clone().lerp(stemPts[segIdx + 1], (tf * 4.99) % 1);
+      const tAz = sAz + (ti - 1.5) * 1.25 + (rand() - 0.5) * 0.5;
+      const tLen = R * (0.42 + (1.0 - tf) * 0.30 + rand() * 0.16);
+      const bTip = bOrigin.clone().add(new THREE.Vector3(
+        Math.cos(tAz) * tLen,
+        tLen * (0.34 + rand() * 0.25),
+        Math.sin(tAz) * tLen
+      ));
+      appendSplineBranch(wood, [bOrigin, bTip], 0.026, 0.009, {
+        tubularSegs: 3,
+        radialSegs: 4,
+      });
+
+      const nTufts = isFar ? 3 : 6;
+      for (let j = 0; j < nTufts; j++) {
+        const a = j * 2.399 + rand() * 0.6;
+        const offR = (j === 0 ? 0.14 : 0.45 + rand() * 0.36) * tLen * 0.72;
+        const anchor = new THREE.Vector3(
+          bTip.x + Math.cos(a) * offR,
+          bTip.y + (rand() - 0.35) * offR * 0.85,
+          bTip.z + Math.sin(a) * offR
+        );
+        const nrm = anchor.clone().sub(crownCenter).normalize().add(new THREE.Vector3(0, 0.32, 0)).normalize();
+        const sz = (0.94 + rand() * 0.42) * (isFar ? 1.26 : 1.08);
+        appendTuftBillboard(meshData, {
+          anchor,
+          pivot: bOrigin,
+          normal: nrm,
+          crownBase,
+          crownSpan,
+          maxCrownR: R,
+          width: sz * 1.18,
+          height: sz * 0.96,
+          rollAngle: (rand() - 0.5) * Math.PI * 2,
+          hollowBase: THREE.MathUtils.clamp(0.28 - tf * 0.22 + (j === 0 ? 0.16 : 0.0), 0.02, 0.55),
+          keepRank: j / nTufts,
+          tierJitter: (rand() - 0.5) * 0.32,
+          tipMask: THREE.MathUtils.clamp(0.45 + tf * 0.48, 0.2, 1.0),
+        });
+      }
+    }
+  }
+
+  return { woodGeo: buildWoodGeometry(wood), sprayGeo: buildSprayGeometry(meshData) };
+}
+
+// ============================================================================
+// A5. Sculptural Layered Japanese Maple (`growJapaneseMapleVariant` — 红枫/羽毛枫)
+//     - Artistic low-forking sinuous twisting dark-umber trunk
+//     - Wide, soft-billowing horizontal cascading palmate foliage shelves
+//       with crisp air pockets between layers (bonsai / Kyoto garden silhouette!)
+// ============================================================================
+function growJapaneseMapleVariant(meta, { seed, detail = 'near' }) {
+  const rand = localRng(seed);
+  const H = meta.crownTop;
+  const crownBase = meta.crownBase;
+  const crownSpan = H - crownBase;
+  const R = meta.radius * 1.12;
+  const isFar = detail === 'far';
+
+  const wood = createEmptyWoodBuffers();
+  const meshData = createEmptySprayBuffers();
+  const crownCenter = new THREE.Vector3(0, crownBase + crownSpan * 0.52, 0);
+
+  // 1. Low-forking sinuous twisting dark trunk
+  const forkY = 1.55 + rand() * 0.45;
+  const twistAz = rand() * Math.PI * 2;
+  const trunkPts = [
+    new THREE.Vector3(0, -0.18, 0),
+    new THREE.Vector3(Math.cos(twistAz) * 0.22, forkY * 0.45, Math.sin(twistAz) * 0.22),
+    new THREE.Vector3(Math.cos(twistAz + 0.6) * 0.34, forkY, Math.sin(twistAz + 0.6) * 0.34),
+  ];
+  const forkPos = trunkPts[2].clone();
+  appendSplineBranch(wood, trunkPts, meta.trunkR * 1.42, meta.trunkR * 0.85, {
+    tubularSegs: isFar ? 4 : 7,
+    radialSegs: isFar ? 5 : 7,
+    rootFlare: true,
+    power: 0.75,
+  });
+
+  // 2. 4 wide-spreading asymmetrical limbs carrying softly layered horizontal maple shelves
+  const nLimbs = isFar ? 4 : 5;
+  const baseAz = rand() * Math.PI * 2;
+
+  const addMapleShelf = (center, pivot, shelfW, shelfD, tierIdx) => {
+    const nPads = isFar ? 4 : 8;
+    const tierJit = (rand() - 0.5) * 0.34;
+    for (let i = 0; i < nPads; i++) {
+      const a = (i / nPads) * Math.PI * 2 + rand() * 0.45;
+      const rad = i === 0 ? 0.08 : (0.36 + rand() * 0.58);
+      const anchor = new THREE.Vector3(
+        center.x + Math.cos(a) * shelfW * rad,
+        center.y + (rand() - 0.45) * 0.46 - rad * 0.12,
+        center.z + Math.sin(a) * shelfD * rad
+      );
+      const nrm = anchor.clone().sub(crownCenter).normalize().add(new THREE.Vector3(0, 0.52, 0)).normalize();
+      const sz = Math.max(0.90, shelfW * (0.80 + rand() * 0.28) * (isFar ? 1.24 : 1.06));
+      appendTuftBillboard(meshData, {
+        anchor,
+        pivot,
+        normal: nrm,
+        crownBase,
+        crownSpan,
+        maxCrownR: R,
+        width: sz * 1.48,
+        height: sz * 0.90,
+        rollAngle: (rand() - 0.5) * 0.34,
+        hollowBase: THREE.MathUtils.clamp((i === 0 ? 0.44 : 0.16) + (tierIdx === 0 ? 0.12 : 0.0), 0.02, 0.68),
+        keepRank: i / nPads,
+        tierJitter: tierJit,
+        tipMask: THREE.MathUtils.clamp(0.44 + rad * 0.48 + tierIdx * 0.12, 0.15, 1.0),
+      });
+    }
+  };
+
+  for (let li = 0; li < nLimbs; li++) {
+    const az = baseAz + (li / nLimbs) * Math.PI * 2 + (rand() - 0.5) * 0.44;
+    const hTier = li === 0 ? 1.08 : (li === 1 ? 0.88 : (li === 2 ? 0.68 : (li === 3 ? 0.52 : 0.78)));
+    const reach = R * (0.76 + rand() * 0.34) * (1.15 - hTier * 0.26);
+    const limbH = crownSpan * (0.44 + hTier * 0.48);
+    const dx = Math.cos(az), dz = Math.sin(az);
+
+    const pMid = new THREE.Vector3(
+      forkPos.x + dx * reach * 0.52 + (rand() - 0.5) * 0.3,
+      forkPos.y + limbH * 0.62,
+      forkPos.z + dz * reach * 0.52 + (rand() - 0.5) * 0.3
+    );
+    const pTip = new THREE.Vector3(
+      forkPos.x + dx * reach,
+      forkPos.y + limbH,
+      forkPos.z + dz * reach
+    );
+    appendSplineBranch(wood, [forkPos.clone(), pMid, pTip], meta.trunkR * 0.52, 0.015, {
+      tubularSegs: isFar ? 4 : 7,
+      radialSegs: 5,
+    });
+
+    // Outer wide horizontal shelf at limb tip
+    addMapleShelf(pTip, pMid, R * (0.38 + rand() * 0.12), R * (0.32 + rand() * 0.10), hTier > 0.75 ? 1 : 0);
+
+    // Secondary lower cascading side-shelf for multi-tiered Kyoto maple silhouette
+    if (!isFar && li < 3) {
+      const sAz = az + (li % 2 === 0 ? 0.92 : -0.92);
+      const sTip = pMid.clone().add(new THREE.Vector3(Math.cos(sAz) * R * 0.44, 0.22, Math.sin(sAz) * R * 0.44));
+      appendSplineBranch(wood, [pMid.clone(), sTip], meta.trunkR * 0.26, 0.011, {
+        tubularSegs: 3,
+        radialSegs: 4,
+      });
+      addMapleShelf(sTip, pMid, R * 0.32, R * 0.28, 0);
+    }
+  }
+
+  return { woodGeo: buildWoodGeometry(wood), sprayGeo: buildSprayGeometry(meshData) };
 }
 
 // ============================================================================

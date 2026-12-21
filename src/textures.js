@@ -420,6 +420,188 @@ export function makePineTuftTexture(seed = 29) {
   return splitAlpha(c, '#9aa69a');
 }
 
+// ============================================================================
+// Diverse Watercolor-Gouache Foliage Tuft Textures:
+//   - makeGinkgoFanTexture(): clustered bilobed fan-shaped ginkgo leaves
+//   - makeWillowCurtainTexture(): long graceful vertical hanging willow fronds
+//   - makeMaplePalmateTexture(): delicate star-lobed Japanese maple spray
+// ============================================================================
+function drawGinkgoFanLeaf(ctx, x, y, ang, r, fillStyle) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(ang);
+  ctx.fillStyle = fillStyle;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-r * 0.74, -r * 0.62);
+  ctx.quadraticCurveTo(-r * 0.52, -r * 1.12, -r * 0.06, -r * 0.96);
+  // Characteristic bilobed central notch of Ginkgo biloba
+  ctx.lineTo(0, -r * 0.66);
+  ctx.lineTo(r * 0.06, -r * 0.96);
+  ctx.quadraticCurveTo(r * 0.52, -r * 1.12, r * 0.74, -r * 0.62);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+export function makeGinkgoFanTexture(seed = 53) {
+  const S = 512;
+  const c = canvas(S, S);
+  const ctx = c.getContext('2d');
+  let s = (seed * 2654435761) >>> 0;
+  const rnd = () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  // Pass 1: Back layer of wider golden-toned fan leaves forming cohesive horizontal tier
+  for (let i = 0; i < 34; i++) {
+    const a = rnd() * Math.PI * 2;
+    const dist = Math.sqrt(rnd()) * 135;
+    const cx = 256 + Math.cos(a) * dist * 1.18;
+    const cy = 266 + Math.sin(a) * dist * 0.76;
+    const rad = 42 + rnd() * 26;
+    const ang = (rnd() - 0.5) * 1.65;
+    const v = Math.round(132 + rnd() * 34);
+    drawGinkgoFanLeaf(ctx, cx, cy, ang, rad, `rgb(${v},${v},${v - 8})`);
+  }
+
+  // Pass 2: Mid-layer overlapping fan clusters with crisp bilobed rims
+  for (let i = 0; i < 36; i++) {
+    const a = rnd() * Math.PI * 2;
+    const dist = 24 + rnd() * 145;
+    const cx = 256 + Math.cos(a) * dist * 1.15;
+    const cy = 252 + Math.sin(a) * dist * 0.78;
+    const rad = 36 + rnd() * 24;
+    const ang = a * 0.25 + (rnd() - 0.5) * 1.15;
+    const v = Math.round(176 + rnd() * 36);
+    drawGinkgoFanLeaf(ctx, cx, cy, ang, rad, `rgb(${v},${v},${v - 6})`);
+  }
+
+  // Pass 3: Sunlit upper fan tips catching warm rim light
+  for (let i = 0; i < 20; i++) {
+    const cx = 110 + rnd() * 292;
+    const cy = 128 + rnd() * 165;
+    const rad = 30 + rnd() * 20;
+    const ang = (rnd() - 0.5) * 0.95;
+    const v = Math.round(216 + rnd() * 36);
+    drawGinkgoFanLeaf(ctx, cx, cy, ang, rad, `rgb(${v},${v},${v - 4})`);
+  }
+
+  ctx.globalAlpha = 1;
+  return splitAlpha(c, '#bcb69e');
+}
+
+export function makeWillowCurtainTexture(seed = 71) {
+  const W = 256, H = 512;
+  const c = canvas(W, H);
+  const ctx = c.getContext('2d');
+  let s = (seed * 2654435761) >>> 0;
+  const rnd = () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  // Organic arched-dome willow plume: center strands start high, outer strands cascade lower
+  // (eliminates any flat rectangular top edge!)
+  const strands = [
+    { x0: 44,  y0: 152, len: 255, sway: -16, thick: 1.9 },
+    { x0: 70,  y0: 102, len: 335, sway: -11, thick: 2.2 },
+    { x0: 98,  y0: 64,  len: 400, sway: -5,  thick: 2.4 },
+    { x0: 128, y0: 42,  len: 442, sway: 0,   thick: 2.6 },
+    { x0: 158, y0: 66,  len: 392, sway: 6,   thick: 2.4 },
+    { x0: 186, y0: 108, len: 325, sway: 12,  thick: 2.2 },
+    { x0: 212, y0: 158, len: 245, sway: 17,  thick: 1.9 },
+  ];
+
+  // Soft arched leafy shoulder at the top of the plume so transitions are round & organic
+  for (let i = 0; i < 16; i++) {
+    const a = -Math.PI * (0.12 + 0.76 * (i / 15));
+    const cx = 128 + Math.cos(a) * (36 + rnd() * 44);
+    const cy = 126 + Math.sin(a) * (44 + rnd() * 34);
+    const v = Math.round(168 + rnd() * 52);
+    drawGouacheDabBlob(ctx, cx, cy, 24 + rnd() * 14, 18 + rnd() * 12, a * 0.4, `rgb(${v},${v + 8},${v})`);
+  }
+
+  // Slender hanging willow stems + feathery lanceolate leaves tapering to wispy tips
+  ctx.lineCap = 'round';
+  for (const st of strands) {
+    ctx.strokeStyle = 'rgb(112,126,104)';
+    ctx.lineWidth = st.thick;
+    ctx.beginPath();
+    ctx.moveTo(st.x0, st.y0);
+    ctx.quadraticCurveTo(st.x0 + st.sway * 0.55, st.y0 + st.len * 0.48, st.x0 + st.sway, st.y0 + st.len);
+    ctx.stroke();
+
+    const nLeaves = Math.floor(st.len / 13);
+    for (let i = 0; i < nLeaves; i++) {
+      const f = i / Math.max(1, nLeaves - 1);
+      const lx = st.x0 + st.sway * f + (rnd() - 0.5) * 4;
+      const ly = st.y0 + f * st.len;
+      const v = Math.round(138 + (1.0 - f * 0.34) * 76 + rnd() * 26);
+      for (const side of [-1, 1]) {
+        const ang = Math.PI * 0.5 + side * (0.20 + rnd() * 0.26);
+        const lLen = (24 + rnd() * 15) * (1.10 - f * 0.36);
+        const lWid = lLen * (0.19 + rnd() * 0.06);
+        drawPointedLeaf(ctx, lx, ly, ang, lLen, lWid, `rgb(${v},${v + 8},${v})`, null, 0.98);
+      }
+    }
+  }
+
+  ctx.globalAlpha = 1;
+  return splitAlpha(c, '#a8b6a4');
+}
+
+function drawMapleStarLeaf(ctx, x, y, ang, r, fillStyle) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(ang);
+  ctx.fillStyle = fillStyle;
+  // 5-lobed Japanese maple palmate star silhouette
+  const lobes = [-1.45, -0.72, 0.0, 0.72, 1.45];
+  const lens = [0.68, 0.88, 1.05, 0.88, 0.68];
+  for (let i = 0; i < lobes.length; i++) {
+    const la = lobes[i] - Math.PI * 0.5;
+    const ll = r * lens[i];
+    drawPointedLeaf(ctx, 0, 0, la, ll, ll * 0.27, fillStyle, null, 0.98);
+  }
+  ctx.restore();
+}
+
+export function makeMaplePalmateTexture(seed = 89) {
+  const S = 512;
+  const c = canvas(S, S);
+  const ctx = c.getContext('2d');
+  let s = (seed * 2654435761) >>> 0;
+  const rnd = () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  // Wide feathery horizontal Japanese maple pad made of layered 5-lobed palmate stars
+  for (let pass = 0; pass < 3; pass++) {
+    const count = pass === 0 ? 24 : pass === 1 ? 28 : 18;
+    for (let i = 0; i < count; i++) {
+      const a = rnd() * Math.PI * 2;
+      const dist = Math.sqrt(rnd()) * (pass === 2 ? 128 : 158);
+      const cx = 256 + Math.cos(a) * dist * 1.24;
+      const cy = (pass === 2 ? 228 : 256) + Math.sin(a) * dist * 0.66;
+      const rad = (pass === 0 ? 44 : pass === 1 ? 38 : 30) + rnd() * 20;
+      const v = Math.round((pass === 0 ? 124 : pass === 1 ? 168 : 212) + rnd() * 36);
+      drawMapleStarLeaf(ctx, cx, cy, (rnd() - 0.5) * 1.4, rad, `rgb(${v},${v},${v})`);
+    }
+  }
+
+  ctx.globalAlpha = 1;
+  return splitAlpha(c, '#b4a6a2');
+}
+
 export function makeBirchBarkTexture() {
   const W = 256, H = 512;
   const c = canvas(W, H);

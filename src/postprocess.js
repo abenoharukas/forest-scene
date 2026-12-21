@@ -60,31 +60,35 @@ export const GouacheOutputShader = {
       vec2 texel = 1.0 / max(uResolution, vec2(1.0));
       vec3 c = toSrgb(texture2D(tDiffuse, vUv).rgb);
 
-      // Subtle 1px painterly edge crispness (no vaseline blur!)
+      // Subtle watercolor pigment-edge pooling + 1px crispness (zero vaseline blur, zero Bloom!)
       vec3 n = toSrgb(texture2D(tDiffuse, clamp(vUv + vec2(0.0, texel.y), vec2(0.001), vec2(0.999))).rgb);
       vec3 s = toSrgb(texture2D(tDiffuse, clamp(vUv - vec2(0.0, texel.y), vec2(0.001), vec2(0.999))).rgb);
       vec3 e = toSrgb(texture2D(tDiffuse, clamp(vUv + vec2(texel.x, 0.0), vec2(0.001), vec2(0.999))).rgb);
       vec3 w = toSrgb(texture2D(tDiffuse, clamp(vUv - vec2(texel.x, 0.0), vec2(0.001), vec2(0.999))).rgb);
       vec3 avg = 0.25 * (n + s + e + w);
-      c = clamp(c + (c - avg) * 0.18, 0.0, 1.0);
+      float edgeGrad = length(n - s) + length(e - w);
+      // Watercolor pigment settles slightly darker along paint boundaries
+      c = clamp(c + (c - avg) * 0.14 - smoothstep(0.06, 0.26, edgeGrad) * 0.032, 0.0, 1.0);
 
-      // Matte gouache pigment range: ink-charcoal shadow floor + chalky off-white ceiling
-      c = vec3(0.042, 0.052, 0.058) + c * vec3(0.915, 0.910, 0.892);
+      // Matte watercolor-gouache tonal range: cool ink-teal shadow floor + warm ivory paper ceiling
+      c = vec3(0.038, 0.048, 0.062) + c * vec3(0.928, 0.922, 0.902);
 
-      // Cold-press gouache paper tooth (fine fiber + subtle watercolor wash blotch)
+      // Cold-press watercolor paper tooth (fine fiber + soft wet-on-wet pigment blotch)
       vec2 px = gl_FragCoord.xy;
-      float toothFine  = paperNoise(px * 0.65) - 0.5;
-      float toothMed   = paperNoise(px * 0.18 + vec2(13.7, 5.3)) - 0.5;
-      float toothBroad = paperNoise(px * 0.045 - vec2(7.1, 19.4)) - 0.5;
-      float paper = toothFine * 0.42 + toothMed * 0.36 + toothBroad * 0.22;
-      c *= (1.0 + paper * 0.055);
+      float toothFine  = paperNoise(px * 0.62) - 0.5;
+      float toothMed   = paperNoise(px * 0.16 + vec2(13.7, 5.3)) - 0.5;
+      float toothBroad = paperNoise(px * 0.038 - vec2(7.1, 19.4)) - 0.5;
+      float paper = toothFine * 0.40 + toothMed * 0.36 + toothBroad * 0.24;
+      c *= (1.0 + paper * 0.068);
 
-      // Gentle earthy gouache saturation control (never neon digital!)
+      // Cinematic anime watercolor split-tone: subtle cool teal-blue shadows + warm sunlit highlights
       float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      c = mix(vec3(lum), c, 0.96);
+      vec3 splitTint = mix(vec3(0.96, 0.99, 1.04), vec3(1.03, 1.01, 0.97), smoothstep(0.22, 0.78, lum));
+      c *= splitTint;
+      c = mix(vec3(lum), c, 1.03);
 
       vec2 qUv = vUv - 0.5;
-      c *= (1.0 - dot(qUv, qUv) * 0.045);
+      c *= (1.0 - dot(qUv, qUv) * 0.050);
 
       gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
     }

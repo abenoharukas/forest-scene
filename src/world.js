@@ -56,36 +56,36 @@ export const SEASONS = {
     },
   },
   summer: {
-    label: 'Ghibli Summer',
+    label: 'Watercolor Summer',
     day: {
-      // Rich HakimiHamizi Prussian-cerulean summer sky (refs 30, 31, 46 — never neon cyan!)
-      skyTop: '#075284',
-      skyMid: '#1270a3',
-      skyBottom: '#2b8ab8',
-      sun: '#fff6e2',
-      sunIntensity: 3.05,
+      // Shinkai / Jazz Hop Café luminous cobalt-to-pale-cyan watercolor summer sky
+      skyTop: '#1466ac',
+      skyMid: '#3694ce',
+      skyBottom: '#88cee8',
+      sun: '#fff5e0',
+      sunIntensity: 3.12,
       sunPos: [68, 102, -74],
-      ambSky: '#5ca0c8',
-      ambGround: '#1e4830',
-      hemiIntensity: 1.12,
+      ambSky: '#6cb2dc',
+      ambGround: '#1c4632',
+      hemiIntensity: 1.16,
       ambientIntensity: 0.24,
-      exposure: 1.00,
+      exposure: 1.02,
       lanternGlow: 0.15,
     },
     golden: {
-      // Crisp late-afternoon warm amber sun against deep cobalt sky (ref 04)
-      skyTop: '#164d84',
-      skyMid: '#3a79ac',
-      skyBottom: '#e8b674',
-      sun: '#ffc068',
-      sunIntensity: 3.18,
-      sunPos: [78, 44, -104],
-      ambSky: '#6e96c6',
-      ambGround: '#564c34',
-      hemiIntensity: 1.10,
-      ambientIntensity: 0.22,
-      exposure: 1.02,
-      lanternGlow: 0.88,
+      // Iconic Shinkai anime sunset: deep cerulean zenith -> lavender-rose mid -> glowing peach-apricot horizon
+      skyTop: '#1d4480',
+      skyMid: '#6e72a4',
+      skyBottom: '#f2a274',
+      sun: '#ffb268',
+      sunIntensity: 3.25,
+      sunPos: [78, 38, -106],
+      ambSky: '#8c82b4',
+      ambGround: '#4a3c34',
+      hemiIntensity: 1.14,
+      ambientIntensity: 0.24,
+      exposure: 1.04,
+      lanternGlow: 1.05,
     },
     twilight: {
       skyTop: '#0e2044',
@@ -508,36 +508,76 @@ function makeSkyDome(forestBake) {
         vec3 sDir = normalize(uSkySunDir);
         float az = atan(dir.z, dir.x);
 
-        // 1. Rich HakimiHamizi Prussian-cerulean sky with authentic dry-brush gouache wash mottling (refs 30, 31, 46)
-        vec3 c = mix(bottom, mid, smoothstep(0.0, 0.16, h));
-        c = mix(c, top, smoothstep(0.14, 0.58, h));
+        // 1. Shinkai / Watercolor Sky Gradient with delicate wet-on-wet gouache wash
+        float sunsetAmt = smoothstep(0.06, 0.34, bottom.r - bottom.b);
+        vec3 c = mix(bottom, mid, smoothstep(0.0, 0.22, h));
+        c = mix(c, top, smoothstep(0.18, 0.62, h));
         c = mix(c, bottom, smoothstep(0.0, -0.05, dir.y));
 
-        vec2 skyUv = vec2(az * 4.5, h * 13.0);
-        float washBroad  = skyFbm(vec2(cos(az) * 3.8 + sin(az) * 2.2, h * 8.5)) - 0.5;
-        float washSponge = skyFbm(skyUv * 3.6 + vec2(7.2, 3.1)) - 0.5;
-        float washFine   = skyNoise(skyUv * 12.5 - vec2(3.4, 8.1)) - 0.5;
-        float skyPaintTex = washBroad * 0.20 + washSponge * 0.14 + washFine * 0.05;
+        vec2 skyUv = vec2(az * 4.2, h * 11.5);
+        float washBroad  = skyFbm(vec2(cos(az) * 3.4 + sin(az) * 2.0, h * 7.5)) - 0.5;
+        float washSponge = skyFbm(skyUv * 3.4 + vec2(7.2, 3.1)) - 0.5;
+        float washFine   = skyNoise(skyUv * 12.0 - vec2(3.4, 8.1)) - 0.5;
+        float skyPaintTex = washBroad * 0.16 + washSponge * 0.10 + washFine * 0.04;
         c *= (1.0 + skyPaintTex);
 
+        // Soft dreamy Shinkai atmospheric sun glow & warm horizon diffusion
         float sunCos = max(dot(dir, sDir), 0.0);
-        c += uSkySunCol * pow(sunCos, 12.0) * 0.04;
-        c += uSkySunCol * pow(sunCos, 54.0) * 0.10;
+        c += uSkySunCol * pow(sunCos, 5.0) * (0.09 + 0.14 * sunsetAmt);
+        c += uSkySunCol * pow(sunCos, 24.0) * (0.14 + 0.12 * sunsetAmt);
+        c += vec3(1.0, 0.96, 0.88) * pow(sunCos, 160.0) * 0.22;
 
-        // 2. Sculpted Billowing Cumulus Towers with Crisp 5-Step Gouache Value Bands (refs 30, 31, 14, 46)
         float tSlow = ${forestBake ? 'mod(uAtmoTime, 3600.0) * 0.0025' : '0.0'};
-        vec2 edgeWobble = (vec2(skyNoise(vec2(az * 48.0, h * 110.0)), skyNoise(vec2(az * 48.0 + 9.2, h * 110.0 - 4.7))) - 0.5) * vec2(0.005, 0.003);
+
+        // 1b. Crisp Painterly Shinkai Scattered Gouache Clouds across upper sky (video 00:00, 00:11 — natural FBM wisps, zero donut rings!)
+        if (dir.y > 0.05) {
+          vec2 wProj = dir.xz / (dir.y + 0.34);
+          vec2 wUv = wProj * 1.18 + vec2(tSlow * 0.9, -tSlow * 0.35);
+          vec2 wWarp = vec2(
+            skyFbm(wUv * 0.95 + vec2(2.3, 5.1)) - 0.5,
+            skyFbm(wUv * 0.95 + vec2(8.7, 1.4)) - 0.5
+          );
+          vec2 pCloud = wUv * vec2(1.25, 0.78) + wWarp * 0.65;
+          float wBase = skyFbm(pCloud);
+          float wPuff = skyFbm(pCloud * 2.35 + vec2(4.1, 1.7));
+          float wEdge = skyNoise(pCloud * 5.8 - vec2(1.9, 6.3));
+          float wField = wBase * 0.58 + wPuff * 0.30 + wEdge * 0.12;
+          float wMask = smoothstep(0.545, 0.615, wField)
+                      * smoothstep(0.05, 0.16, dir.y) * (1.0 - smoothstep(0.66, 0.88, dir.y));
+          if (wMask > 0.02) {
+            vec2 sunOff = normalize(sDir.xz + vec2(1e-4)) * 0.14;
+            float wShdField = skyFbm(pCloud + sunOff);
+            float wLit = clamp((wBase - wShdField) * 2.6 + 0.44 + (wPuff - 0.5) * 0.55 + sunCos * 0.24, 0.0, 1.0);
+            float wBand1 = smoothstep(0.26, 0.44, wLit);
+            float wBand2 = smoothstep(0.56, 0.74, wLit);
+
+            vec3 dayC0 = vec3(0.34, 0.54, 0.76); // cool cerulean-slate cloud belly
+            vec3 dayC1 = vec3(0.70, 0.82, 0.92); // soft airy blue-white mid
+            vec3 dayC2 = vec3(0.95, 0.97, 0.95); // crisp warm cream sunlit edge
+
+            vec3 sunC0 = vec3(0.24, 0.22, 0.40); // Shinkai lavender-violet underside
+            vec3 sunC1 = vec3(0.70, 0.42, 0.48); // dusty rose-coral mid
+            vec3 sunC2 = vec3(0.99, 0.72, 0.50); // glowing apricot-gold sunlit rim
+
+            vec3 dCol = mix(mix(dayC0, dayC1, wBand1), dayC2, wBand2);
+            vec3 sCol = mix(mix(sunC0, sunC1, wBand1), sunC2, wBand2);
+            vec3 wCol = mix(dCol, sCol, sunsetAmt);
+            c = mix(c, wCol, wMask * (0.84 + 0.10 * sunsetAmt));
+          }
+        }
+
+        // 2. Sculpted Billowing Cumulus Towers with Watercolor/Gouache Shading (Day + Shinkai Sunset!)
+        vec2 edgeWobble = (vec2(skyNoise(vec2(az * 48.0, h * 110.0)), skyNoise(vec2(az * 48.0 + 9.2, h * 110.0 - 4.7))) - 0.5) * vec2(0.006, 0.0035);
         float qAz = az + edgeWobble.x;
         float qEl = h + edgeWobble.y;
 
         float cloudMask = cumulusCluster(qAz, qEl, tSlow);
-        if (cloudMask > 0.22 && dir.y > 0.0) {
+        if (cloudMask > 0.18 && dir.y > 0.0) {
           float sunAz = atan(sDir.z, sDir.x);
           float azShift = sign(sin(sunAz - qAz)) * 0.045;
           float cAbove = cumulusCluster(qAz + azShift, qEl + 0.024, tSlow);
           float cHigh  = cumulusCluster(qAz + azShift * 1.9, qEl + 0.052, tSlow);
 
-          // Strong sculpted shadow bellies + bright sunlit cauliflower crests (refs 30, 31, 46!)
           float internalPuff = skyFbm(vec2(qAz * 15.0, qEl * 34.0));
           float fineDab = skyVoronoi(vec2(qAz * 46.0, qEl * 120.0)).z - 0.5;
           float litRaw = clamp(
@@ -548,30 +588,41 @@ function makeSkyDome(forestBake) {
             0.0, 1.0
           );
 
-          // 5-step exact ref 30/31/46 linear-space gouache cloud palette (cool slate bellies -> warm cream rims)
-          float skyLum = clamp(dot(mid, vec3(0.2126, 0.7152, 0.0722)) * 2.8, 0.22, 1.0);
-          vec3 c0 = mix(vec3(0.07, 0.12, 0.20), vec3(0.18, 0.29, 0.42), skyLum); // cool slate-blue belly
-          vec3 c1 = mix(vec3(0.15, 0.22, 0.32), vec3(0.32, 0.43, 0.54), skyLum); // mid cool blue-grey
-          vec3 c2 = mix(vec3(0.28, 0.33, 0.40), vec3(0.49, 0.56, 0.60), skyLum); // dove-grey transition
-          vec3 c3 = mix(vec3(0.46, 0.46, 0.47), vec3(0.69, 0.72, 0.71), skyLum); // chalky off-white
-          vec3 c4 = mix(vec3(0.64, 0.58, 0.52), vec3(0.84, 0.86, 0.82), skyLum) * mix(vec3(1.0), uSkySunCol * 1.04, 0.24);
+          float skyLum = clamp(dot(mid, vec3(0.2126, 0.7152, 0.0722)) * 2.8, 0.24, 1.0);
+          // Daytime airy watercolor cumulus: soft periwinkle-blue bellies -> luminous ivory crests
+          vec3 d0 = mix(vec3(0.10, 0.18, 0.30), vec3(0.24, 0.38, 0.54), skyLum);
+          vec3 d1 = mix(vec3(0.20, 0.30, 0.44), vec3(0.40, 0.54, 0.68), skyLum);
+          vec3 d2 = mix(vec3(0.36, 0.44, 0.54), vec3(0.62, 0.70, 0.78), skyLum);
+          vec3 d3 = mix(vec3(0.56, 0.58, 0.62), vec3(0.80, 0.84, 0.86), skyLum);
+          vec3 d4 = mix(vec3(0.74, 0.72, 0.68), vec3(0.95, 0.96, 0.92), skyLum);
+
+          // Shinkai Sunset cumulus (video 00:11 & 00:16): violet-indigo bellies -> coral-peach & gold rims!
+          vec3 s0 = vec3(0.16, 0.15, 0.28);
+          vec3 s1 = vec3(0.30, 0.24, 0.40);
+          vec3 s2 = vec3(0.56, 0.36, 0.44);
+          vec3 s3 = vec3(0.86, 0.52, 0.42);
+          vec3 s4 = vec3(0.99, 0.76, 0.54);
+
+          vec3 c0 = mix(d0, s0, sunsetAmt);
+          vec3 c1 = mix(d1, s1, sunsetAmt);
+          vec3 c2 = mix(d2, s2, sunsetAmt);
+          vec3 c3 = mix(d3, s3, sunsetAmt);
+          vec3 c4 = mix(d4, s4, sunsetAmt);
 
           vec3 cloudCol = c0;
-          cloudCol = mix(cloudCol, c1, smoothstep(0.16, 0.22, litRaw));
-          cloudCol = mix(cloudCol, c2, smoothstep(0.36, 0.42, litRaw));
-          cloudCol = mix(cloudCol, c3, smoothstep(0.58, 0.64, litRaw));
-          cloudCol = mix(cloudCol, c4, smoothstep(0.76, 0.82, litRaw));
+          cloudCol = mix(cloudCol, c1, smoothstep(0.12, 0.26, litRaw));
+          cloudCol = mix(cloudCol, c2, smoothstep(0.32, 0.46, litRaw));
+          cloudCol = mix(cloudCol, c3, smoothstep(0.54, 0.68, litRaw));
+          cloudCol = mix(cloudCol, c4, smoothstep(0.72, 0.86, litRaw));
 
-          c = mix(c, cloudCol, smoothstep(0.26, 0.38, cloudMask));
+          c = mix(c, cloudCol, smoothstep(0.20, 0.36, cloudMask));
         }
 
-        // 3. Organic Dark Ink-Green Forested Mountain Ridge Silhouette (refs 30, 46 — zero staircase blocks!)
+        // 3. Soft Atmospheric Watercolor Mountain Ridge (cool teal-indigo haze like video 00:16!)
         if (dir.y > -0.02 && dir.y < 0.26) {
-          // Smooth sweeping mountain profile + organic rounded treetop crown undulations along ridge
           float mBase = 0.052
             + 0.045 * (0.5 + 0.5 * sin(az * 2.0 + 0.85))
             + 0.042 * smoothstep(0.30, 0.82, skyFbm(vec2(az * 2.6 + 1.5, 0.5)));
-          // Organic scalloped tree-crown silhouette along the top of the ridge
           float crownScallop = 0.011 * (1.0 - abs(skyNoise(vec2(az * 24.0, 2.3)) * 2.0 - 1.0))
                              + 0.005 * (1.0 - abs(skyNoise(vec2(az * 54.0, 6.1)) * 2.0 - 1.0));
           float valleyNotch = 1.0 - 0.46 * exp(-pow(sin((az + 1.15) * 0.5), 2.0) * 9.0);
@@ -581,14 +632,16 @@ function makeSkyDome(forestBake) {
             float mFoliage = skyFbm(vec2(az * 26.0, dir.y * 78.0));
             float mDab = skyVoronoi(vec2(az * 52.0, dir.y * 140.0)).z;
             float mVal = clamp(mFoliage * 0.65 + mDab * 0.22 + (dir.y / max(ridgeH, 0.01)) * 0.24, 0.0, 1.0);
-            float skyLumM = clamp(dot(mid, vec3(0.2126, 0.7152, 0.0722)) * 2.8, 0.22, 1.0);
-            // Rich HakimiHamizi charcoal-emerald forested mountain slope (#0b1c16 -> #153628 -> #245038)
-            vec3 mDark = vec3(0.007, 0.017, 0.014) * (0.45 + 0.55 * skyLumM);
-            vec3 mMid  = vec3(0.015, 0.039, 0.028) * (0.45 + 0.55 * skyLumM);
-            vec3 mLit  = vec3(0.028, 0.068, 0.044) * (0.45 + 0.55 * skyLumM);
-            vec3 mCol = mix(mDark, mMid, smoothstep(0.38, 0.46, mVal));
-            mCol = mix(mCol, mLit, smoothstep(0.66, 0.74, mVal));
-            float edge = smoothstep(ridgeH, ridgeH - 0.0035, dir.y);
+            float skyLumM = clamp(dot(mid, vec3(0.2126, 0.7152, 0.0722)) * 2.8, 0.24, 1.0);
+            vec3 mDark = vec3(0.016, 0.042, 0.048) * (0.48 + 0.52 * skyLumM);
+            vec3 mMid  = vec3(0.032, 0.078, 0.072) * (0.48 + 0.52 * skyLumM);
+            vec3 mLit  = vec3(0.056, 0.118, 0.092) * (0.48 + 0.52 * skyLumM);
+            vec3 mCol = mix(mDark, mMid, smoothstep(0.32, 0.52, mVal));
+            mCol = mix(mCol, mLit, smoothstep(0.60, 0.78, mVal));
+            // Dreamy watercolor aerial mist blending ridge gently into horizon sky
+            vec3 mistTint = mix(bottom * 0.68, vec3(0.46, 0.36, 0.44), sunsetAmt * 0.55);
+            mCol = mix(mCol, mistTint, 0.34);
+            float edge = smoothstep(ridgeH, ridgeH - 0.0045, dir.y);
             c = mix(c, mCol, edge);
           }
         }

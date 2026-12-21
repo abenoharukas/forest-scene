@@ -26,81 +26,99 @@ export const SPECIES_META = {
     conifer: true,
     crownBase: 2.2,
     crownTop: 14.4,
-    radius: 3.3,
+    radius: 3.1,
     leafDensity: 1.05,
     trunkR: 0.16,
   },
   tallSpruce: {
     tier: 'near',
     conifer: true,
-    crownBase: 2.6,
-    crownTop: 17.8,
-    radius: 3.8,
+    crownBase: 2.8,
+    crownTop: 18.2,
+    radius: 3.5,
     leafDensity: 1.10,
     trunkR: 0.20,
   },
   beech: {
     tier: 'near',
     conifer: false,
-    crownBase: 1.55,
-    crownTop: 8.6,
-    radius: 3.15,
+    crownBase: 2.0,
+    crownTop: 9.2,
+    radius: 3.65,
     leafDensity: 1.0,
-    trunkR: 0.11,
+    trunkR: 0.14,
   },
   ginkgo: {
     tier: 'near',
     conifer: false,
-    crownBase: 1.45,
-    crownTop: 8.2,
-    radius: 2.85,
+    crownBase: 2.2,
+    crownTop: 11.6,
+    radius: 2.75,
     leafDensity: 0.96,
-    trunkR: 0.10,
+    trunkR: 0.14,
+  },
+  willow: {
+    tier: 'near',
+    conifer: false,
+    crownBase: 1.4,
+    crownTop: 9.4,
+    radius: 3.65,
+    leafDensity: 0.94,
+    trunkR: 0.16,
   },
   mapleOrange: {
     tier: 'near',
     conifer: false,
-    crownBase: 1.40,
-    crownTop: 7.8,
-    radius: 2.95,
-    leafDensity: 0.98,
-    trunkR: 0.095,
+    crownBase: 1.45,
+    crownTop: 6.9,
+    radius: 3.45,
+    leafDensity: 0.96,
+    trunkR: 0.105,
   },
-  sapling: {
+  birch: {
     tier: 'near',
     conifer: false,
-    crownBase: 1.10,
-    crownTop: 5.5,
-    radius: 2.15,
-    leafDensity: 0.90,
-    trunkR: 0.070,
+    crownBase: 2.1,
+    crownTop: 9.8,
+    radius: 2.55,
+    leafDensity: 0.88,
+    trunkR: 0.072,
   },
   farSpruce: {
     tier: 'far',
     conifer: true,
-    crownBase: 2.5,
-    crownTop: 16.8,
-    radius: 3.7,
+    crownBase: 2.6,
+    crownTop: 17.0,
+    radius: 3.4,
     leafDensity: 1.05,
     trunkR: 0.19,
   },
   farBeech: {
     tier: 'far',
     conifer: false,
-    crownBase: 1.6,
-    crownTop: 9.0,
-    radius: 3.25,
+    crownBase: 1.8,
+    crownTop: 9.2,
+    radius: 3.45,
     leafDensity: 0.98,
-    trunkR: 0.12,
+    trunkR: 0.13,
   },
   farGold: {
     tier: 'far',
     conifer: false,
-    crownBase: 1.5,
-    crownTop: 8.4,
-    radius: 2.90,
+    crownBase: 2.1,
+    crownTop: 11.2,
+    radius: 2.75,
     leafDensity: 0.95,
-    trunkR: 0.105,
+    trunkR: 0.13,
+  },
+  farMaple: {
+    tier: 'far',
+    conifer: false,
+    crownBase: 1.5,
+    crownTop: 7.4,
+    radius: 3.25,
+    leafDensity: 0.94,
+    trunkR: 0.11,
   },
 };
 
@@ -123,19 +141,27 @@ function lateralPt(tOld, latOffset) {
   return { x: p.x + bx * latOffset, z: p.z + bz * latOffset, hw: halfWidthAt(t) };
 }
 
-// Barn pasture clearance + preset camera-lens clearance bubbles + hero cascade & ridge trees
+// Barn pasture clearance + preset camera-lens clearance bubbles + diverse hero valley trees
 const BARN_PT = (() => {
   const t = originalT(0.462);
   return lateralPt(0.462, -(halfWidthAt(t) + 14.8));
 })();
 const HERO_TREES = (() => {
-  const pBroad = lateralPt(0.342, halfWidthAt(originalT(0.342)) + 4.4);
-  const pPine1 = lateralPt(0.398, halfWidthAt(originalT(0.398)) + 17.5);
-  const pPine2 = lateralPt(0.432, halfWidthAt(originalT(0.432)) + 20.5);
+  const pBeech = lateralPt(0.342, halfWidthAt(originalT(0.342)) + 4.6);
+  const pWillow = lateralPt(0.382, halfWidthAt(originalT(0.382)) + 3.2);
+  const pGinkgoR = lateralPt(0.372, halfWidthAt(originalT(0.372)) + 12.2);
+  const pGinkgoL = lateralPt(0.422, -(halfWidthAt(originalT(0.422)) + 17.5));
+  const pMapleL = lateralPt(0.368, -(halfWidthAt(originalT(0.368)) + 9.2));
+  const pBirchL = lateralPt(0.408, -(halfWidthAt(originalT(0.408)) + 7.2));
+  const pCedar = lateralPt(0.436, halfWidthAt(originalT(0.436)) + 23.0);
   return [
-    { ...pBroad, species: 'beech', scale: 0.96, rot: 1.15 },
-    { ...pPine1, species: 'tallSpruce', scale: 1.04, rot: 0.45 },
-    { ...pPine2, species: 'spruce', scale: 0.98, rot: 2.15 },
+    { ...pBeech, species: 'beech', scale: 0.96, rot: 1.15 },
+    { ...pWillow, species: 'willow', scale: 1.02, rot: 2.35 },
+    { ...pGinkgoR, species: 'ginkgo', scale: 1.12, rot: 0.45 },
+    { ...pGinkgoL, species: 'ginkgo', scale: 1.06, rot: 1.85 },
+    { ...pMapleL, species: 'mapleOrange', scale: 1.04, rot: 0.90 },
+    { ...pBirchL, species: 'birch', scale: 1.02, rot: 2.75 },
+    { ...pCedar, species: 'tallSpruce', scale: 1.00, rot: 2.15 },
   ].map((ht) => ({
     ...ht,
     gx: Math.floor(ht.x / TREE_CELL),
@@ -220,33 +246,45 @@ export function getRawTreeSite(gx, gz) {
     return null;
   }
 
-  // Keep tall dark pines on mid-to-upper ridges (`bankDist > 16m`) so streamside
-  // meadows are graced by Cozy Country's golden-chartreuse broadleaves!
-  const pineAllowed = bankDist > 16.0;
-  const pineBias = pineAllowed ? THREE.MathUtils.clamp((bankDist - 16.0) / 34.0, 0.0, 0.38) : 0.0;
+  // Ecological zoning:
+  //   - Streamside (`bankDist < 11.5m`): weeping willows, slender white birches, Japanese maples, beeches
+  //   - Mid-valley & slopes: golden ginkgos, spreading beeches, multi-stem birches, layered Japanese maples
+  //   - Upper ridges (`bankDist > 22m`): sparse tall Japanese cedars (cut >55% so conifers never dominate!)
+  const isStreamside = bankDist < 11.5;
+  const pineAllowed = bankDist > 22.0;
+  const pineBias = pineAllowed ? THREE.MathUtils.clamp((bankDist - 22.0) / 42.0, 0.0, 0.15) : 0.0;
 
   let species;
   let tier;
-  if (h3 < 0.70) {
+  if (h3 < 0.72) {
     tier = 'near';
-    if (pineAllowed && h4 < pineBias * 0.52) {
+    if (isStreamside && h4 < 0.34) {
+      species = 'willow';
+    } else if (pineAllowed && h4 < pineBias * 0.55) {
       species = 'tallSpruce';
     } else if (pineAllowed && h4 < pineBias) {
       species = 'spruce';
-    } else if (h4 < pineBias + 0.16) {
-      species = 'sapling';
-    } else if (h4 < pineBias + 0.54) {
-      species = 'beech';
-    } else if (h4 < pineBias + 0.80) {
-      species = 'ginkgo';
     } else {
-      species = 'mapleOrange';
+      // Normalize remaining probability across diverse broadleaf morphologies
+      const rem = (h4 - pineBias) / Math.max(0.01, 1.0 - pineBias);
+      if (rem < 0.24) {
+        species = 'ginkgo';
+      } else if (rem < 0.46) {
+        species = 'birch';
+      } else if (rem < 0.72) {
+        species = 'beech';
+      } else if (rem < 0.90) {
+        species = 'mapleOrange';
+      } else {
+        species = 'willow';
+      }
     }
   } else {
     tier = 'far';
-    if (pineAllowed && h4 < 0.36) species = 'farSpruce';
-    else if (h4 < 0.74) species = 'farBeech';
-    else species = 'farGold';
+    if (pineAllowed && h4 < 0.14) species = 'farSpruce';
+    else if (h4 < 0.50) species = 'farBeech';
+    else if (h4 < 0.80) species = 'farGold';
+    else species = 'farMaple';
   }
 
   const meta = SPECIES_META[species];
