@@ -3,8 +3,9 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { keepAuthoredNormals } from './wind.js';
 import {
   makeBarkTexture,
-  makeCozyBroadleafTexture,
-  makeCozyPineBoughTexture,
+  makeBirchBarkTexture,
+  makeGouacheTuftTexture,
+  makePineTuftTexture,
 } from './textures.js';
 import {
   TREE_CELL,
@@ -53,25 +54,25 @@ export function createTrees(scene, forestBake = null) {
   const sharedSeason = forestBake?.uniforms?.uSeason || { value: new THREE.Vector4(0, 1, 0, 0) };
 
   const darkUmberBark = makeBarkTexture({
-    base: '#312419',
-    crack: 'rgba(16,11,8,1)',
-    ridge: 'rgba(72,56,40,1)',
+    base: '#3b2c20',
+    crack: 'rgba(18,12,8,1)',
+    ridge: 'rgba(88,68,48,1)',
   });
   const pineBark = makeBarkTexture({
-    base: '#2b1f15',
-    crack: 'rgba(14,10,7,1)',
-    ridge: 'rgba(66,50,36,1)',
+    base: '#3a271b',
+    crack: 'rgba(16,10,7,1)',
+    ridge: 'rgba(92,64,44,1)',
   });
+  const birchBark = makeBirchBarkTexture();
 
-  const broadleafSprayA = makeCozyBroadleafTexture(['#6b7c30', '#98a846', '#c8ce64', '#dce078']);
-  const broadleafSprayB = makeCozyBroadleafTexture(['#63752c', '#90a140', '#c0c85e', '#d5db72']);
-  const pineBoughTex = makeCozyPineBoughTexture(['#263b1a', '#4b692f', '#78964a']);
+  const broadleafTuft = makeGouacheTuftTexture(17);
+  const pineTuft = makePineTuftTexture(29);
 
   const SPECIES_CONFIG = {
     spruce: {
       meta: SPECIES_META.spruce,
       bark: pineBark,
-      tex: pineBoughTex,
+      tex: pineTuft,
       variants: 3,
       detail: 'near',
       conifer: true,
@@ -82,30 +83,30 @@ export function createTrees(scene, forestBake = null) {
     tallSpruce: {
       meta: SPECIES_META.tallSpruce,
       bark: pineBark,
-      tex: pineBoughTex,
+      tex: pineTuft,
       variants: 3,
       detail: 'near',
       conifer: true,
       role: 'spruce',
-      baseRgb: [0.96, 0.98, 0.96],
+      baseRgb: [0.96, 0.99, 0.97],
       warmShift: [0.05, 0.05, 0.04],
     },
     sapling: {
       meta: SPECIES_META.sapling,
-      bark: darkUmberBark,
-      tex: broadleafSprayA,
+      bark: birchBark,
+      tex: broadleafTuft,
       variants: 3,
       detail: 'sapling',
       conifer: false,
       role: 'beech',
-      habit: 'upright',
+      habit: 'birch',
       baseRgb: [1.02, 1.02, 0.96],
       warmShift: [0.07, 0.05, -0.04],
     },
     beech: {
       meta: SPECIES_META.beech,
       bark: darkUmberBark,
-      tex: broadleafSprayA,
+      tex: broadleafTuft,
       variants: 3,
       detail: 'near',
       conifer: false,
@@ -116,32 +117,32 @@ export function createTrees(scene, forestBake = null) {
     },
     ginkgo: {
       meta: SPECIES_META.ginkgo,
-      bark: darkUmberBark,
-      tex: broadleafSprayB,
+      bark: birchBark,
+      tex: broadleafTuft,
       variants: 3,
       detail: 'near',
       conifer: false,
       role: 'ginkgo',
-      habit: 'upright',
+      habit: 'birch',
       baseRgb: [1.04, 1.02, 0.95],
       warmShift: [0.07, 0.05, -0.05],
     },
     mapleOrange: {
       meta: SPECIES_META.mapleOrange,
-      bark: darkUmberBark,
-      tex: broadleafSprayB,
+      bark: birchBark,
+      tex: broadleafTuft,
       variants: 3,
       detail: 'near',
       conifer: false,
       role: 'maple',
       habit: 'spreading',
-      baseRgb: [0.97, 1.01, 0.97],
+      baseRgb: [0.98, 1.01, 0.97],
       warmShift: [0.07, 0.04, -0.04],
     },
     farSpruce: {
       meta: SPECIES_META.farSpruce,
       bark: pineBark,
-      tex: pineBoughTex,
+      tex: pineTuft,
       variants: 2,
       detail: 'far',
       conifer: true,
@@ -152,7 +153,7 @@ export function createTrees(scene, forestBake = null) {
     farBeech: {
       meta: SPECIES_META.farBeech,
       bark: darkUmberBark,
-      tex: broadleafSprayA,
+      tex: broadleafTuft,
       variants: 2,
       detail: 'far',
       conifer: false,
@@ -163,13 +164,13 @@ export function createTrees(scene, forestBake = null) {
     },
     farGold: {
       meta: SPECIES_META.farGold,
-      bark: darkUmberBark,
-      tex: broadleafSprayB,
+      bark: birchBark,
+      tex: broadleafTuft,
       variants: 2,
       detail: 'far',
       conifer: false,
       role: 'ginkgo',
-      habit: 'upright',
+      habit: 'birch',
       baseRgb: [1.03, 1.01, 0.95],
       warmShift: [0.07, 0.05, -0.04],
     },
@@ -472,99 +473,69 @@ function buildWoodGeometry(wood) {
 }
 
 // ============================================================================
-// Directional Arched Bough-Shelf Leaf Card Builder (ZERO Spherical Normals!)
-//   - Orient local +Y along the branch growth direction, local +Z facing up/out
-//   - Shades as a layered horizontal/arched Ghibli canopy shelf (bright sunlit
-//     upper bough pads + crisp cool forest-teal undersides) — NEVER a ball!
+// Galad (@im_galad) Normal-Transferred Volumetric Tuft-Billboard Builder
+//   - Each tuft is a camera-facing quad anchored at its 3D cluster position
+//     (expanded along cameraRight/cameraUp in vertex shader via `aCardOffset`)
+//   - Zero paper-thin edge-on planes from ANY camera angle!
+//   - Shading normal (`aMacroCrown`) comes from the volumetric sub-crown or
+//     tiered bough center, giving crisp multi-band sculptural painterly volume
+//     with feathery torn-gouache silhouettes!
 // ============================================================================
-function appendBoughFanCard(meshData, {
-  origin,
+function appendTuftBillboard(meshData, {
+  anchor,
   pivot,
-  growDir,
-  upHint,
+  normal,
   crownBase,
   crownSpan,
   maxCrownR,
   width,
-  length,
-  archDrop = 0.22,
-  cupSide = 0.16,
+  height,
   rollAngle = 0.0,
-  hollowBase = 0.12,
+  hollowBase = 0.14,
   keepRank = 0.25,
   tierJitter = 0.0,
-  layerUpBias = 0.72,
+  tipMask = 0.65,
 }) {
-  const { pos, nrm, uvs, cols, idx, pivots, lodAttr, macroAttr, washAttr } = meshData;
+  const { pos, nrm, uvs, cols, idx, pivots, offsets, lodAttr, macroAttr, washAttr } = meshData;
   const baseIdx = pos.length / 3;
 
-  const fwd = growDir.clone().normalize();
-  const right0 = new THREE.Vector3().crossVectors(fwd, upHint);
-  if (right0.lengthSq() < 1e-5) right0.set(1, 0, 0);
-  else right0.normalize();
-  const up0 = new THREE.Vector3().crossVectors(right0, fwd).normalize();
-  const cr = Math.cos(rollAngle), sr = Math.sin(rollAngle);
-  const right = right0.clone().multiplyScalar(cr).addScaledVector(up0, sr);
-  const up = up0.clone().multiplyScalar(cr).addScaledVector(right0, -sr);
+  const fn = normal.clone().normalize();
+  const hFrac = THREE.MathUtils.clamp((anchor.y - crownBase) / Math.max(crownSpan, 0.5), 0, 1);
+  const radFrac = THREE.MathUtils.clamp(Math.hypot(anchor.x, anchor.z) / Math.max(maxCrownR, 0.5), 0, 1.4);
+  const vShade = 1.0 - THREE.MathUtils.clamp(hollowBase, 0, 0.9) * 0.10;
 
-  const vWorld = new THREE.Vector3();
-  const finalN = new THREE.Vector3();
+  // 4 corners: bottom-left, bottom-right, top-left, top-right
+  const corners = [
+    [-0.5, -0.5, 0, 0, 0.32],
+    [0.5, -0.5, 1, 0, 0.32],
+    [-0.5, 0.5, 0, 1, 1.0],
+    [0.5, 0.5, 1, 1, 1.0],
+  ];
 
-  for (let iy = 0; iy <= 2; iy++) {
-    const fv = iy / 2; // 0 = twig attachment base, 1 = feathery outer tip
-    for (let ix = 0; ix <= 2; ix++) {
-      const fu = ix / 2;
-      const sx = (fu - 0.5) * 2.0;
-
-      // Graceful botanical arch: rises slightly mid-fan, droops gently at tip & edges
-      const along = fv * length;
-      const across = sx * (width * 0.5);
-      const lift = Math.sin(fv * Math.PI * 0.85) * length * 0.12
-                 - fv * fv * length * archDrop
-                 - sx * sx * width * cupSide;
-
-      vWorld.copy(origin)
-        .addScaledVector(fwd, along)
-        .addScaledVector(right, across)
-        .addScaledVector(up, lift);
-
-      pos.push(vWorld.x, vWorld.y, vWorld.z);
-      uvs.push(fu, fv);
-      pivots.push(pivot.x, pivot.y, pivot.z);
-
-      const flutter = THREE.MathUtils.clamp(0.12 + fv * 0.88, 0.1, 1.0);
-      lodAttr.push(flutter, keepRank);
-
-      // Tiered canopy-shelf normal (upward-biased along bough plane, NOT spherical!)
-      finalN.set(
-        fwd.x * 0.48 + right.x * sx * 0.18,
-        layerUpBias + fv * 0.14 - Math.abs(sx) * 0.10,
-        fwd.z * 0.48 + right.z * sx * 0.18
-      ).normalize();
-
-      nrm.push(finalN.x, finalN.y, finalN.z);
-
-      const hFrac = THREE.MathUtils.clamp((vWorld.y - crownBase) / Math.max(crownSpan, 0.5), 0, 1);
-      macroAttr.push(finalN.x, finalN.y, finalN.z, hFrac);
-
-      const radFrac = THREE.MathUtils.clamp(Math.hypot(vWorld.x, vWorld.z) / Math.max(maxCrownR, 0.5), 0, 1.35);
-      const hollow = THREE.MathUtils.clamp(hollowBase + (1.0 - fv) * 0.16, 0.0, 0.90);
-      washAttr.push(hollow, radFrac, tierJitter, fv);
-
-      const vShade = 1.0 - hollow * 0.10;
-      cols.push(vShade, vShade, vShade);
-    }
+  for (let i = 0; i < 4; i++) {
+    const [cx, cy, u, v, flutter] = corners[i];
+    pos.push(anchor.x, anchor.y, anchor.z);
+    nrm.push(fn.x, fn.y, fn.z);
+    uvs.push(u, v);
+    cols.push(vShade, vShade, vShade);
+    pivots.push(pivot.x, pivot.y, pivot.z);
+    offsets.push(cx * width, cy * height, rollAngle);
+    lodAttr.push(flutter, keepRank);
+    // Subtle corner normal nudge so each tuft catches light slightly rounded on top
+    const nx = fn.x + cx * 0.18;
+    const ny = fn.y + cy * 0.24;
+    const nz = fn.z;
+    const nLen = Math.hypot(nx, ny, nz) || 1;
+    macroAttr.push(nx / nLen, ny / nLen, nz / nLen, hFrac);
+    washAttr.push(
+      THREE.MathUtils.clamp(hollowBase + (cy < 0 ? 0.10 : -0.06), 0.0, 0.92),
+      radFrac,
+      tierJitter,
+      THREE.MathUtils.clamp(tipMask + (cy > 0 ? 0.16 : -0.14), 0.0, 1.0)
+    );
   }
 
-  for (let iy = 0; iy < 2; iy++) {
-    for (let ix = 0; ix < 2; ix++) {
-      const a = baseIdx + iy * 3 + ix;
-      const b = a + 1;
-      const c = a + 3;
-      const d = c + 1;
-      idx.push(a, b, d, a, d, c);
-    }
-  }
+  idx.push(baseIdx, baseIdx + 1, baseIdx + 3, baseIdx, baseIdx + 3, baseIdx + 2);
 }
 
 function createEmptySprayBuffers() {
@@ -575,6 +546,7 @@ function createEmptySprayBuffers() {
     cols: [],
     idx: [],
     pivots: [],
+    offsets: [],
     lodAttr: [],
     macroAttr: [],
     washAttr: [],
@@ -588,111 +560,116 @@ function buildSprayGeometry(meshData) {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(meshData.uvs, 2));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(meshData.cols, 3));
   geo.setAttribute('aSprayPivot', new THREE.Float32BufferAttribute(meshData.pivots, 3));
+  geo.setAttribute('aCardOffset', new THREE.Float32BufferAttribute(meshData.offsets, 3));
   geo.setAttribute('aSprayLod', new THREE.Float32BufferAttribute(meshData.lodAttr, 2));
   geo.setAttribute('aMacroCrown', new THREE.Float32BufferAttribute(meshData.macroAttr, 4));
   geo.setAttribute('aCrownWash', new THREE.Float32BufferAttribute(meshData.washAttr, 4));
   geo.setIndex(meshData.idx);
   geo.computeBoundingSphere();
-  if (geo.boundingSphere) geo.boundingSphere.radius += 2.2;
+  if (geo.boundingSphere) geo.boundingSphere.radius += 2.6;
   return geo;
 }
 
 // ============================================================================
-// A. HakimiHamizi Sculptural Tiered-Bough Broadleaf Tree (ZERO SPHERES!)
-//    Matches ref 47 (right), ref 30 (top), ref 46 (top):
-//    - Expressive curved dark-umber trunk & wide-spreading crooked boughs
-//    - Flattened, layered horizontal/arched foliage shelves ("云片/枝叶层")
-//      with real open air & sky pockets between bough tiers!
+// A. Galad (@im_galad) Sculptural Birch & Broadleaf Tree
+//    - Slender slightly curved visible trunk (pale birch bark with dark
+//      lenticels on `ginkgo`, `sapling`, `mapleOrange`, dark umber on `beech`)
+//    - Clear Y-forking into visible secondary & tertiary branches
+//    - Separated, airy, asymmetrically stacked volumetric foliage sub-crowns
+//      built from camera-facing gouache tufts with cluster-transferred normals
 // ============================================================================
 function growCozyBroadleafVariant(meta, { seed, detail = 'near', habit = 'oval' }) {
   const rand = localRng(seed);
   const H = meta.crownTop;
   const crownBase = meta.crownBase;
   const crownSpan = H - crownBase;
-  const R = meta.radius * (habit === 'spreading' ? 1.18 : 1.08);
+  const R = meta.radius * (habit === 'spreading' ? 1.16 : 1.02);
   const isFar = detail === 'far';
   const isSapling = detail === 'sapling';
-  const isUpright = habit === 'upright';
+  const isBirch = habit === 'birch';
 
   const wood = createEmptyWoodBuffers();
   const meshData = createEmptySprayBuffers();
-  const worldUp = new THREE.Vector3(0, 1, 0);
+  const crownCenter = new THREE.Vector3(0, crownBase + crownSpan * 0.56, 0);
 
-  // Helper: clothe a curved bough/twig tip in a LUSH, LAYERED horizontal canopy shelf (NOT a sphere!)
-  const addBoughShelf = (boughTip, boughMid, az, shelfRadius, tierFrac, isLower = false) => {
-    const nFans = isFar ? 5 : isSapling ? 7 : 9;
-    const tierJit = (rand() - 0.5) * 0.55;
-    const baseHollow = isLower ? 0.26 : (0.14 - tierFrac * 0.12);
+  // Volumetric puff sub-crown of overlapping gouache tuft billboards
+  const addPuffSubCrown = (center, pivot, rx, ry, rz, isLower = false, isInner = false) => {
+    const nTufts = isFar ? 7 : isSapling ? 10 : (isInner ? 10 : 14);
+    const tierJit = (rand() - 0.5) * 0.45;
+    const baseHollow = isInner ? 0.48 : (isLower ? 0.24 : 0.08);
 
-    // 1. Shingled horizontal + gently pitched/rolled fan sprays so shelves stay lush from eye-level
-    for (let i = 0; i < nFans; i++) {
-      const f = nFans === 1 ? 0 : (i / (nFans - 1)) * 2 - 1;
-      const fanAz = az + f * 1.22 + (rand() - 0.5) * 0.28;
-      const isUnder = i % 3 === 0;
-      const isPitched = i % 3 === 2;
-      const elev = isUnder ? -0.34 : (isPitched ? 0.34 : 0.10) + (rand() - 0.5) * 0.14;
-      const growDir = new THREE.Vector3(Math.cos(fanAz), elev, Math.sin(fanAz)).normalize();
+    // Inner dark anchor core tuft so sky doesn't punch awkward holes through center of a single clump
+    const coreDir = center.clone().sub(crownCenter).normalize();
+    appendTuftBillboard(meshData, {
+      anchor: center.clone().add(new THREE.Vector3(0, -ry * 0.14, 0)),
+      pivot,
+      normal: new THREE.Vector3(coreDir.x * 0.45, -0.35, coreDir.z * 0.45).normalize(),
+      crownBase,
+      crownSpan,
+      maxCrownR: R,
+      width: rx * 1.48,
+      height: ry * 1.38,
+      rollAngle: (rand() - 0.5) * Math.PI,
+      hollowBase: THREE.MathUtils.clamp(baseHollow + 0.34, 0.0, 0.85),
+      keepRank: 0.08,
+      tierJitter: tierJit,
+      tipMask: 0.18,
+    });
 
-      const startBack = boughTip.clone().lerp(boughMid, 0.18 + (i % 3) * 0.20);
-      startBack.y += (isPitched ? 0.24 : (isUnder ? -0.18 : 0.06)) * shelfRadius * 0.34;
+    // Shell of overlapping painterly tufts distributed on flattened ellipsoid using golden angle
+    const golden = Math.PI * (3 - Math.sqrt(5));
+    for (let i = 0; i < nTufts; i++) {
+      const f = (i + 0.5) / nTufts;
+      const yUnit = 1.0 - f * 1.92; // biased slightly toward top dome
+      const ring = Math.sqrt(Math.max(0.0, 1.0 - yUnit * yUnit));
+      const az = i * golden + (rand() - 0.5) * 0.45;
+      const radMult = 0.52 + rand() * 0.46;
 
-      const fanW = shelfRadius * (1.38 + rand() * 0.36) * (isFar ? 1.20 : 1.0);
-      const fanL = shelfRadius * (1.16 + rand() * 0.32) * (isFar ? 1.18 : 1.0);
-      const roll = isPitched ? (f >= 0 ? 0.62 : -0.62) : (isUnder ? (f >= 0 ? -0.52 : 0.52) : (rand() - 0.5) * 0.36);
+      const ox = Math.cos(az) * ring * rx * radMult;
+      const oy = yUnit * ry * (0.58 + rand() * 0.36);
+      const oz = Math.sin(az) * ring * rz * radMult;
 
-      appendBoughFanCard(meshData, {
-        origin: startBack,
-        pivot: boughMid,
-        growDir,
-        upHint: worldUp,
+      const anchor = new THREE.Vector3(center.x + ox, center.y + oy, center.z + oz);
+
+      // Blend local puff normal with overall crown normal so the whole tree reads as sculpted volume!
+      const localN = new THREE.Vector3(ox / Math.max(rx, 0.2), oy / Math.max(ry, 0.2) + 0.35, oz / Math.max(rz, 0.2)).normalize();
+      const globalN = anchor.clone().sub(crownCenter).normalize();
+      const nrm = localN.lerp(globalN, 0.42).add(new THREE.Vector3(0, 0.22, 0)).normalize();
+
+      const sz = Math.max(rx, rz) * (0.98 + rand() * 0.42) * (isFar ? 1.24 : 1.06);
+      const hollow = THREE.MathUtils.clamp(
+        baseHollow + (1.0 - radMult) * 0.38 + (yUnit < -0.15 ? 0.28 : -0.06),
+        0.0,
+        0.86
+      );
+      const tip = THREE.MathUtils.clamp(0.32 + yUnit * 0.50 + radMult * 0.22, 0.05, 1.0);
+
+      appendTuftBillboard(meshData, {
+        anchor,
+        pivot,
+        normal: nrm,
         crownBase,
         crownSpan,
         maxCrownR: R,
-        width: fanW,
-        length: fanL,
-        archDrop: isUnder ? 0.36 : 0.22,
-        cupSide: 0.18,
-        rollAngle: roll,
-        hollowBase: THREE.MathUtils.clamp(baseHollow + (isUnder ? 0.28 : -0.06), 0.0, 0.78),
-        keepRank: i / nFans,
-        tierJitter: tierJit + (rand() - 0.5) * 0.22,
-        layerUpBias: isUnder ? 0.16 : 0.80,
-      });
-    }
-
-    // 2. Two steep-angled painterly rim drapes across the shelf so side-profile is full & billowing
-    for (const sgn of [-1, 1]) {
-      const crossAz = az + sgn * (1.35 + rand() * 0.25);
-      const crossDir = new THREE.Vector3(Math.cos(crossAz), sgn > 0 ? 0.26 : -0.22, Math.sin(crossAz)).normalize();
-      appendBoughFanCard(meshData, {
-        origin: boughTip.clone().add(new THREE.Vector3(0, sgn > 0 ? 0.06 : -0.12, 0)),
-        pivot: boughMid,
-        growDir: crossDir,
-        upHint: worldUp,
-        crownBase,
-        crownSpan,
-        maxCrownR: R,
-        width: shelfRadius * 1.32,
-        length: shelfRadius * 1.04,
-        archDrop: 0.28,
-        cupSide: 0.16,
-        rollAngle: sgn * 0.72,
-        hollowBase: THREE.MathUtils.clamp(baseHollow + (sgn > 0 ? 0.0 : 0.20), 0.0, 0.74),
-        keepRank: 0.18,
-        tierJitter: tierJit,
-        layerUpBias: sgn > 0 ? 0.72 : 0.28,
+        width: sz * (1.0 + (rand() - 0.5) * 0.24),
+        height: sz * (0.86 + (rand() - 0.5) * 0.20),
+        rollAngle: (rand() - 0.5) * Math.PI * 2,
+        hollowBase: hollow,
+        keepRank: i / nTufts,
+        tierJitter: tierJit + (rand() - 0.5) * 0.16,
+        tipMask: tip,
       });
     }
   };
 
-  // 1. Sinuous, clearly visible dark-umber trunk rising to main fork
-  const forkHeight = crownBase + crownSpan * (isUpright ? 0.24 : 0.18);
+  // 1. Slender, slightly sinuous visible trunk rising to main fork (clear lower bole!)
+  const forkHeight = crownBase + crownSpan * (isBirch ? 0.28 : 0.22);
   const leanAng = rand() * Math.PI * 2;
-  const leanAmp = (isSapling ? 0.16 : 0.28) + rand() * 0.18;
+  const leanAmp = (isSapling ? 0.16 : isBirch ? 0.30 : 0.24) + rand() * 0.18;
   const trunkPts = [];
   for (let s = 0; s <= 4; s++) {
     const t = s / 4;
-    const bend = Math.sin(t * Math.PI * 0.85) * leanAmp;
+    const bend = Math.sin(t * Math.PI * 0.9) * leanAmp;
     trunkPts.push(new THREE.Vector3(
       Math.cos(leanAng) * bend + (rand() - 0.5) * 0.06 * t,
       -0.16 + (forkHeight + 0.16) * t,
@@ -700,95 +677,82 @@ function growCozyBroadleafVariant(meta, { seed, detail = 'near', habit = 'oval' 
     ));
   }
   const forkPos = trunkPts[trunkPts.length - 1].clone();
-  appendSplineBranch(wood, trunkPts, meta.trunkR * 1.18, meta.trunkR * 0.78, {
+  appendSplineBranch(wood, trunkPts, meta.trunkR * 1.24, meta.trunkR * 0.72, {
     tubularSegs: isFar ? 5 : 8,
     radialSegs: isFar ? 5 : 8,
     rootFlare: true,
     power: 0.76,
   });
 
-  // 2. Sculptural Asymmetric Spreading Leaders (varied lengths & heights — NEVER a symmetric dome!)
-  const nLeaders = isSapling ? 2 : 4;
+  // 2. Clean Y-forking visible secondary & tertiary branches -> separated asymmetric sub-crowns!
+  const nLeaders = isSapling ? 3 : (isBirch ? 4 : 4);
   const baseAz = rand() * Math.PI * 2;
 
   for (let li = 0; li < nLeaders; li++) {
-    const laz = baseAz + (li / nLeaders) * Math.PI * 2 + (rand() - 0.5) * 0.52;
-    // Deliberate height & spread asymmetry so every tree has character (like ref 47!)
-    const hBias = li === 0 ? 1.06 : (li === 1 ? 0.88 : (0.76 + rand() * 0.22));
-    const spread = (isUpright ? 0.36 : 0.54) * (0.78 + rand() * 0.42);
-    const leaderLen = crownSpan * (0.58 + rand() * 0.16) * hBias;
+    const laz = baseAz + (li / nLeaders) * Math.PI * 2 + (rand() - 0.5) * 0.58;
+    // Deliberate height asymmetry (Galad birch has a taller crown lobe on one side, lower lobe on the other!)
+    const hBias = li === 0 ? 1.12 : (li === 1 ? 0.96 : (li === 2 ? 0.80 : 0.68));
+    const spread = (isBirch ? 0.44 : 0.54) * (0.76 + rand() * 0.42);
+    const leaderLen = crownSpan * (0.56 + rand() * 0.16) * hBias;
 
     const lPts = [forkPos.clone()];
     const curP = forkPos.clone();
-    const curDir = new THREE.Vector3(Math.cos(laz) * spread, 0.84, Math.sin(laz) * spread).normalize();
+    const curDir = new THREE.Vector3(Math.cos(laz) * spread, 0.86, Math.sin(laz) * spread).normalize();
 
     for (let s = 1; s <= 3; s++) {
-      // Leaders sweep more horizontally toward the outer tips (classic Ghibli umbrella silhouette!)
-      curDir.x += Math.cos(laz) * 0.16 + (rand() - 0.5) * 0.22;
-      curDir.z += Math.sin(laz) * 0.16 + (rand() - 0.5) * 0.22;
-      curDir.y = Math.max(0.28, curDir.y - 0.10);
+      curDir.x += Math.cos(laz) * 0.12 + (rand() - 0.5) * 0.24;
+      curDir.z += Math.sin(laz) * 0.12 + (rand() - 0.5) * 0.24;
+      curDir.y = Math.max(0.36, curDir.y - 0.08);
       curDir.normalize();
       curP.addScaledVector(curDir, leaderLen / 3);
       lPts.push(curP.clone());
 
-      // Wide horizontal/sweeping secondary boughs branching off at staggered tiers
-      if (s <= 2) {
-        const sideAz = laz + (s === 1 ? 0.92 : -0.92) + (rand() - 0.5) * 0.36;
-        const sideElev = 0.08 + s * 0.10;
-        const sideReach = R * (isUpright ? 0.58 : 0.76) * (1.08 - 0.18 * s) * (0.82 + rand() * 0.32);
-        const sDir = new THREE.Vector3(Math.cos(sideAz), sideElev, Math.sin(sideAz)).normalize();
-        const bStart = curP.clone().lerp(lPts[s - 1], 0.35);
-        const bMid = bStart.clone().addScaledVector(sDir, sideReach * 0.54);
-        bMid.y += sideReach * 0.04;
+      // Visible secondary fork branch with its own separated puff clump
+      if (s === 1 || (s === 2 && !isSapling)) {
+        const sideAz = laz + (s === 1 ? 1.05 : -1.02) + (rand() - 0.5) * 0.36;
+        const sideReach = R * (0.48 + rand() * 0.20) * (1.0 - s * 0.12);
+        const sDir = new THREE.Vector3(Math.cos(sideAz), 0.26 + s * 0.16, Math.sin(sideAz)).normalize();
+        const bStart = curP.clone().lerp(lPts[s - 1], 0.32);
+        const bMid = bStart.clone().addScaledVector(sDir, sideReach * 0.55);
         const bTip = bMid.clone().addScaledVector(
-          new THREE.Vector3(Math.cos(sideAz + (rand() - 0.5) * 0.3), 0.06, Math.sin(sideAz + (rand() - 0.5) * 0.3)).normalize(),
-          sideReach * 0.48
+          new THREE.Vector3(Math.cos(sideAz + (rand() - 0.5) * 0.3), 0.34, Math.sin(sideAz + (rand() - 0.5) * 0.3)).normalize(),
+          sideReach * 0.45
         );
 
-        appendSplineBranch(wood, [bStart, bMid, bTip], meta.trunkR * (0.44 - 0.08 * s), 0.015, {
+        appendSplineBranch(wood, [bStart, bMid, bTip], meta.trunkR * (0.38 - 0.06 * s), 0.015, {
           tubularSegs: isFar ? 3 : 6,
           radialSegs: isFar ? 4 : 5,
         });
 
-        addBoughShelf(bTip, bMid, sideAz, R * (0.38 + rand() * 0.10), s * 0.38, s === 1);
+        const puffR = R * (0.32 + rand() * 0.10);
+        addPuffSubCrown(bTip, bMid, puffR, puffR * 0.78, puffR * 0.96, s === 1, false);
       }
     }
 
-    appendSplineBranch(wood, lPts, meta.trunkR * 0.60, 0.018, {
+    appendSplineBranch(wood, lPts, meta.trunkR * 0.54, 0.018, {
       tubularSegs: isFar ? 5 : 8,
       radialSegs: isFar ? 4 : 6,
     });
 
-    // Flattened upper crown shelf at each leader's spreading tip
     const topTip = lPts[lPts.length - 1];
     const topMid = lPts[lPts.length - 2];
-    addBoughShelf(topTip, topMid, laz, R * (0.44 + rand() * 0.10), 0.90, false);
+    const topR = R * (0.38 + rand() * 0.12) * (li === 0 ? 1.12 : 0.96);
+    addPuffSubCrown(topTip, topMid, topR, topR * 0.84, topR * 0.98, false, false);
   }
 
-  // 3. Asymmetric Low Overhanging Side Boughs (leaving open air under the crown!)
-  const nLow = isSapling ? 1 : isFar ? 2 : 3;
-  for (let k = 0; k < nLow; k++) {
-    const az = baseAz + 0.65 + (k / nLow) * Math.PI * 2 + (rand() - 0.5) * 0.45;
-    const attachT = 0.72 + 0.24 * (k / Math.max(1, nLow));
-    const bStart = forkPos.clone().multiplyScalar(attachT);
-    bStart.x = trunkPts[3].x * attachT;
-    bStart.z = trunkPts[3].z * attachT;
-
-    const reach = R * (isUpright ? 0.66 : 0.86) * (0.80 + rand() * 0.34);
-    const bDir = new THREE.Vector3(Math.cos(az), 0.05 + rand() * 0.10, Math.sin(az)).normalize();
-    const bMid = bStart.clone().addScaledVector(bDir, reach * 0.52);
-    bMid.y -= reach * 0.04;
-    const bEnd = bMid.clone().addScaledVector(
-      new THREE.Vector3(Math.cos(az), 0.12, Math.sin(az)).normalize(),
-      reach * 0.48
-    );
-
-    appendSplineBranch(wood, [bStart, bMid, bEnd], meta.trunkR * 0.42, 0.014, {
-      tubularSegs: isFar ? 3 : 6,
-      radialSegs: isFar ? 4 : 5,
+  // 3. One bold low offset limb for iconic asymmetrical silhouette with negative space under main crown!
+  if (!isFar) {
+    const lowAz = baseAz + 2.15 + (rand() - 0.5) * 0.5;
+    const bStart = trunkPts[3].clone().lerp(forkPos, 0.65);
+    const reach = R * (0.58 + rand() * 0.22);
+    const bMid = bStart.clone().add(new THREE.Vector3(Math.cos(lowAz) * reach * 0.52, reach * 0.18, Math.sin(lowAz) * reach * 0.52));
+    const bTip = bMid.clone().add(new THREE.Vector3(Math.cos(lowAz) * reach * 0.48, reach * 0.12, Math.sin(lowAz) * reach * 0.48));
+    appendSplineBranch(wood, [bStart, bMid, bTip], meta.trunkR * 0.34, 0.014, {
+      tubularSegs: 5,
+      radialSegs: 5,
     });
-
-    addBoughShelf(bEnd, bMid, az, R * (0.36 + rand() * 0.10), 0.18, true);
+    const lr = R * (0.34 + rand() * 0.08);
+    addPuffSubCrown(bTip, bMid, lr, lr * 0.72, lr * 0.92, true, false);
   }
 
   const woodGeo = buildWoodGeometry(wood);
@@ -797,147 +761,154 @@ function growCozyBroadleafVariant(meta, { seed, detail = 'near', habit = 'oval' 
 }
 
 // ============================================================================
-// B. HakimiHamizi Tiered Sweeping-Bough Japanese Cedar (`spruce`, `tallSpruce`)
-//    ZERO stacked spheres, ZERO bare sticks!
-//    - Curved drooping-to-upturned cedar boughs arranged in irregular whorls
-//    - Every bough clothed from near the trunk to its upturned tip in shingled,
-//      feathery horizontal/sweeping cedar frond fans (refs 30 left & 46 center!)
+// B. Galad (@im_galad) Asymmetrical Tiered Conifer / Spruce
+//    - Sturdy flared furrowed trunk visibly emerging below the lowest whorl
+//    - Irregular drooping-to-sweeping bough whorls with CLEAR negative space
+//      between tiers (never a solid smooth cone or rigid cardboard fan!)
+//    - Each bough clothed in graduated camera-facing feathered pine tufts
+//      carrying outward/upward whorl-transferred normals
 // ============================================================================
 function growCozyPineVariant(meta, { seed, detail = 'near' }) {
   const rand = localRng(seed);
   const H = meta.crownTop;
-  const crownBase = Math.max(0.95, meta.crownBase * 0.72);
+  const crownBase = Math.max(1.25, meta.crownBase * 0.85);
   const crownSpan = H - crownBase;
-  const R = meta.radius * 1.18;
+  const R = meta.radius * 1.12;
   const isFar = detail === 'far';
 
   const wood = createEmptyWoodBuffers();
   const meshData = createEmptySprayBuffers();
-  const worldUp = new THREE.Vector3(0, 1, 0);
   const swayAng = rand() * Math.PI * 2;
 
   const trunkAtY = (y) => {
-    const t = THREE.MathUtils.clamp(y / (H * 0.95), 0, 1);
-    const sway = Math.sin(t * Math.PI) * 0.14;
+    const t = THREE.MathUtils.clamp(y / (H * 0.96), 0, 1);
+    const sway = Math.sin(t * Math.PI * 0.92) * 0.16;
     return new THREE.Vector3(Math.cos(swayAng) * sway, y, Math.sin(swayAng) * sway);
   };
 
-  // 1. Tall tapered cedar trunk (clothed in lush jagged bough skirts — zero bare poles!)
+  // 1. Sturdy flared furrowed trunk
   const trunkPts = [];
   for (let s = 0; s <= 6; s++) {
-    const y = -0.18 + (H * 0.90 + 0.18) * (s / 6);
+    const y = -0.18 + (H * 0.92 + 0.18) * (s / 6);
     trunkPts.push(trunkAtY(y));
   }
-  appendSplineBranch(wood, trunkPts, meta.trunkR * 1.12, 0.025, {
+  appendSplineBranch(wood, trunkPts, meta.trunkR * 1.38, 0.024, {
     tubularSegs: isFar ? 6 : 9,
-    radialSegs: isFar ? 5 : 7,
+    radialSegs: isFar ? 5 : 8,
     rootFlare: true,
-    power: 0.85,
+    power: 0.82,
   });
 
-  // 2. Irregular whorls of 3D draped Japanese cedar bough skirts (thick from eye-level, ZERO spheres!)
-  const nWhorls = isFar ? 8 : 11;
+  // 2. Lush, tightly shingled tiered whorls (Galad spruce: dense inner core + sweeping outer tips!)
+  const nWhorls = isFar ? 11 : 15;
   for (let wi = 0; wi < nWhorls; wi++) {
     const tFrac = wi / (nWhorls - 1);
-    const yWhorl = crownBase + crownSpan * (0.04 + 0.86 * tFrac) + (rand() - 0.5) * 0.22;
-    const taper = Math.pow(1.0 - tFrac * 0.82, 0.82);
-    const whorlR = R * taper * (0.88 + (wi % 2 === 0 ? 0.16 : 0.0) + rand() * 0.20);
-    const nBoughs = tFrac > 0.78 ? 4 : (isFar ? 4 : 5);
-    const baseAz = wi * 1.92 + rand() * 0.5;
+    const yWhorl = crownBase + crownSpan * (0.02 + 0.88 * tFrac) + (rand() - 0.5) * 0.16;
+    // Slight tier pulsing keeps the organic asymmetric silhouette while staying lush
+    const pulse = wi % 2 === 0 ? 1.12 : 0.92;
+    const taper = Math.pow(1.0 - tFrac * 0.82, 0.86);
+    const whorlR = R * taper * pulse * (0.90 + rand() * 0.22);
+    const nBoughs = tFrac > 0.82 ? 4 : (tFrac > 0.60 ? (isFar ? 4 : 5) : (isFar ? 5 : 7));
+    const baseAz = wi * 2.15 + rand() * 0.45;
     const coreP = trunkAtY(yWhorl);
 
+    // Dense deep-shadow trunk-hugging core tuft per whorl so the interior trunk is NEVER exposed!
+    const coreW = Math.max(1.15, whorlR * 1.18 * (isFar ? 1.22 : 1.10));
+    const coreH = Math.max(1.05, whorlR * 0.86 * (isFar ? 1.18 : 1.08));
+    appendTuftBillboard(meshData, {
+      anchor: new THREE.Vector3(coreP.x, coreP.y - 0.08, coreP.z),
+      pivot: coreP,
+      normal: new THREE.Vector3(0, 0.22 + tFrac * 0.35, 0).add(new THREE.Vector3(Math.cos(baseAz) * 0.35, 0, Math.sin(baseAz) * 0.35)).normalize(),
+      crownBase,
+      crownSpan,
+      maxCrownR: R,
+      width: coreW,
+      height: coreH,
+      rollAngle: (rand() - 0.5) * 0.45,
+      hollowBase: THREE.MathUtils.clamp(0.74 - tFrac * 0.24, 0.38, 0.82),
+      keepRank: 0.06,
+      tierJitter: (rand() - 0.5) * 0.28,
+      tipMask: 0.14,
+    });
+
     for (let bi = 0; bi < nBoughs; bi++) {
-      const az = baseAz + (bi / nBoughs) * Math.PI * 2 + (rand() - 0.5) * 0.38;
-      const bLen = whorlR * (0.78 + rand() * 0.36);
-      const droop = (1.0 - tFrac * 0.65) * bLen * 0.30;
+      const az = baseAz + (bi / nBoughs) * Math.PI * 2 + (rand() - 0.5) * 0.36;
+      const bLen = whorlR * (0.78 + rand() * 0.38);
+      const droop = (1.0 - tFrac * 0.62) * bLen * 0.28;
       const dirX = Math.cos(az);
       const dirZ = Math.sin(az);
 
-      // Short inner woody bough tucked cleanly inside the foliage curtain
-      const bStart = coreP.clone();
-      const bTip = new THREE.Vector3(coreP.x + dirX * bLen * 0.62, coreP.y - droop * 0.6, coreP.z + dirZ * bLen * 0.62);
-      appendSplineBranch(wood, [bStart, bTip], Math.max(0.018, meta.trunkR * 0.28 * (1.0 - tFrac * 0.65)), 0.010, {
+      // Short dark woody bough tucked cleanly inside/below the foliage skirt
+      const bTip = new THREE.Vector3(coreP.x + dirX * bLen * 0.55, coreP.y - droop * 0.85 - 0.12, coreP.z + dirZ * bLen * 0.55);
+      appendSplineBranch(wood, [coreP.clone(), bTip], Math.max(0.018, meta.trunkR * 0.22 * (1.0 - tFrac * 0.65)), 0.010, {
         tubularSegs: 3,
         radialSegs: 4,
       });
 
-      const frondW = Math.max(1.05, bLen * 0.92 * (isFar ? 1.24 : 1.08));
-      const frondL = Math.max(1.15, bLen * 1.08 * (isFar ? 1.22 : 1.06));
-      const tierJit = (rand() - 0.5) * 0.48;
+      // Graduated overlapping painterly pine tufts from near-trunk (0.14) to sweeping outer tip (0.98)
+      const nSegs = isFar ? 2 : (tFrac > 0.72 ? 2 : 3);
+      const tierJit = (rand() - 0.5) * 0.36;
 
-      // A. Steeply draped 3D A-frame cedar bough skirts (±52° roll!) so eye-level views see
-      //    thick, lush, jagged layered evergreen boughs instead of edge-on thin lines!
-      const pitchDown = -0.58 + tFrac * 0.32;
-      const drapeDir = new THREE.Vector3(dirX, pitchDown, dirZ).normalize();
-      const drapeOrigin = coreP.clone().add(new THREE.Vector3(dirX * 0.08, 0.22 * (1.0 - tFrac * 0.4), dirZ * 0.08));
+      for (let si = 0; si < nSegs; si++) {
+        const sf = nSegs === 1 ? 0.62 : 0.16 + (si / (nSegs - 1)) * 0.82;
+        const arcDrop = -droop * (sf * 0.92) + sf * sf * bLen * 0.05;
+        const anchor = new THREE.Vector3(
+          coreP.x + dirX * bLen * sf + (rand() - 0.5) * 0.12,
+          coreP.y + arcDrop + (rand() - 0.5) * 0.08,
+          coreP.z + dirZ * bLen * sf + (rand() - 0.5) * 0.12
+        );
 
-      for (const side of [-1, 1]) {
-        appendBoughFanCard(meshData, {
-          origin: drapeOrigin,
+        // Conifer-whorl transferred normal: points outward & slightly upward from trunk axis
+        const nrm = new THREE.Vector3(
+          dirX * (0.66 + sf * 0.28),
+          0.34 + sf * 0.28 + tFrac * 0.24 - (1.0 - sf) * 0.20,
+          dirZ * (0.66 + sf * 0.28)
+        ).normalize();
+
+        const baseSz = Math.max(0.95, bLen * (0.90 - sf * 0.22) * (isFar ? 1.32 : 1.18));
+        const hollow = THREE.MathUtils.clamp(0.56 - sf * 0.38 - tFrac * 0.16, 0.0, 0.80);
+        const tip = THREE.MathUtils.clamp(0.22 + sf * 0.64 + tFrac * 0.16, 0.1, 1.0);
+
+        appendTuftBillboard(meshData, {
+          anchor,
           pivot: coreP,
-          growDir: drapeDir,
-          upHint: worldUp,
+          normal: nrm,
           crownBase,
           crownSpan,
           maxCrownR: R,
-          width: frondW,
-          length: frondL,
-          archDrop: 0.24,
-          cupSide: 0.14,
-          rollAngle: side * 0.92,
-          hollowBase: THREE.MathUtils.clamp(0.24 - tFrac * 0.16, 0.0, 0.65),
-          keepRank: side > 0 ? 0.15 : 0.35,
+          width: baseSz * (1.46 + rand() * 0.24),
+          height: baseSz * (1.06 + rand() * 0.22),
+          rollAngle: (rand() - 0.5) * 0.46,
+          hollowBase: hollow,
+          keepRank: si === nSegs - 1 ? 0.10 : 0.30,
           tierJitter: tierJit,
-          layerUpBias: side > 0 ? 0.58 : 0.42,
+          tipMask: tip,
         });
       }
-
-      // B. Sweeping upturned sunlit outer cedar frond tip (classic Japanese cedar upturned flare!)
-      const tipOrigin = coreP.clone().add(new THREE.Vector3(dirX * bLen * 0.34, -droop * 0.32, dirZ * bLen * 0.34));
-      const tipDir = new THREE.Vector3(dirX, -0.18 + tFrac * 0.36, dirZ).normalize();
-      appendBoughFanCard(meshData, {
-        origin: tipOrigin,
-        pivot: coreP,
-        growDir: tipDir,
-        upHint: worldUp,
-        crownBase,
-        crownSpan,
-        maxCrownR: R,
-        width: frondW * 0.95,
-        length: frondL * 0.88,
-        archDrop: 0.32,
-        cupSide: 0.18,
-        rollAngle: (rand() - 0.5) * 0.45,
-        hollowBase: THREE.MathUtils.clamp(0.12 - tFrac * 0.10, 0.0, 0.50),
-        keepRank: 0.10,
-        tierJitter: tierJit + 0.12,
-        layerUpBias: 0.78,
-      });
     }
   }
 
-  // 3. Lush feathery cedar spire crown (4 crossed vertical-tilted shoots — jagged pointed spire!)
-  const apexBase = trunkAtY(H * 0.76);
-  for (let k = 0; k < 4; k++) {
-    const a = (k / 4) * Math.PI * 2 + rand() * 0.35;
-    const growDir = new THREE.Vector3(Math.cos(a) * 0.18, 0.98, Math.sin(a) * 0.18).normalize();
-    appendBoughFanCard(meshData, {
-      origin: apexBase,
+  // 3. Dense feathered asymmetrical spire apex (stack of tapering sunlit tuft billboards)
+  const nApex = isFar ? 4 : 5;
+  for (let k = 0; k < nApex; k++) {
+    const f = k / (nApex - 1);
+    const y = H * (0.74 + f * 0.25);
+    const p = trunkAtY(y);
+    const sz = Math.max(0.82, R * (0.64 - f * 0.34));
+    appendTuftBillboard(meshData, {
+      anchor: new THREE.Vector3(p.x + (rand() - 0.5) * 0.10, y, p.z + (rand() - 0.5) * 0.10),
       pivot: trunkAtY(H * 0.72),
-      growDir,
-      upHint: worldUp,
+      normal: new THREE.Vector3((rand() - 0.5) * 0.4, 0.88, (rand() - 0.5) * 0.4).normalize(),
       crownBase,
       crownSpan,
       maxCrownR: R,
-      width: Math.max(1.15, R * 0.56),
-      length: Math.max(1.90, crownSpan * 0.28),
-      archDrop: 0.05,
-      cupSide: 0.10,
-      rollAngle: 0.0,
-      hollowBase: 0.0,
+      width: sz * 1.12,
+      height: sz * 1.48,
+      rollAngle: (rand() - 0.5) * 0.36,
+      hollowBase: 0.04,
       keepRank: 0.05,
-      tierJitter: 0.22,
-      layerUpBias: 0.85,
+      tierJitter: 0.18,
+      tipMask: 0.92,
     });
   }
 
@@ -1015,6 +986,7 @@ function applyCanopyCutoutShader(material, keyTag, { isDepth = false, conifer = 
 
     shader.vertexShader = `
       attribute vec3 aSprayPivot;
+      attribute vec3 aCardOffset;
       attribute vec2 aSprayLod;
       uniform float uTime;
       ${!conifer ? 'uniform vec4 uTreeSeason;' : ''}
@@ -1041,37 +1013,59 @@ function applyCanopyCutoutShader(material, keyTag, { isDepth = false, conifer = 
            float drop = (keepRank - 0.70) * 0.85;
            morphScale = 1.0 - smoothstep(drop, drop + 0.58, farLod);
          } else {
-           morphScale = mix(1.0, 1.16, farLod);
+           morphScale = mix(1.0, 1.18, farLod);
          }
          ${!conifer ? `
          float winShed = smoothstep(0.12, 0.90, uTreeSeason.w);
          morphScale *= (1.0 - winShed);
          ` : ''}
 
-         vec3 relFromPivot = transformed - aSprayPivot;
          if (morphScale < 0.02) {
            transformed = aSprayPivot;
          } else {
-           transformed = aSprayPivot + relFromPivot * morphScale;
-
+           // Subtle wind sway on anchor point
            float gustPhase = dot(worldBase.xz, vec2(0.055, 0.038)) - uTime * 1.25;
            float gust = 0.42 + 0.58 * (sin(gustPhase) * 0.5 + 0.5);
            float limbPh = worldBase.x * 0.33 + worldBase.z * 0.27 + aSprayPivot.y * 0.38;
            float boughSway = sin(uTime * 1.12 + limbPh) * 0.068 * gust
                            * clamp((aSprayPivot.y - 0.9) * 0.14, 0.05, 1.25) / instScale;
-           float leafFlutter = sin(uTime * 2.65 + dot(transformed, vec3(2.2, 1.7, 2.4)))
-                             * 0.030 * gust * tipFlutter / instScale;
+           float leafFlutter = sin(uTime * 2.45 + dot(transformed, vec3(2.2, 1.7, 2.4)))
+                             * 0.026 * gust * tipFlutter / instScale;
 
-           transformed.x += boughSway + leafFlutter;
-           transformed.z += boughSway * 0.65 - leafFlutter * 0.55;
-           transformed.y += leafFlutter * 0.32;
+           vec3 anchorPos = aSprayPivot + (transformed - aSprayPivot) * morphScale;
+           anchorPos.x += boughSway + leafFlutter;
+           anchorPos.z += boughSway * 0.65 - leafFlutter * 0.55;
+           anchorPos.y += leafFlutter * 0.28;
+
+           // Camera-facing tuft billboard expansion in local space (via inverse viewMatrix rotation!)
+           mat3 instR = mat3(1.0);
+           #ifdef USE_INSTANCING
+             instR = mat3(instanceMatrix);
+           #endif
+           vec3 camRWorld = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+           vec3 camUWorld = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+           vec3 worldRight = normalize(camRWorld);
+           vec3 worldUp    = normalize(camUWorld);
+
+           // Apply gentle per-tuft roll angle around view axis
+           float ca = cos(aCardOffset.z + leafFlutter * 0.4);
+           float sa = sin(aCardOffset.z + leafFlutter * 0.4);
+           vec2 rotOff = vec2(
+             aCardOffset.x * ca - aCardOffset.y * sa,
+             aCardOffset.x * sa + aCardOffset.y * ca
+           ) * morphScale;
+
+           vec3 worldDelta = worldRight * rotOff.x + worldUp * rotOff.y;
+           // Convert world-space billboard offset back to instance-local space (scaling WITH the tree)
+           vec3 localDelta = transpose(mat3(modelMatrix) * instR) * (worldDelta / max(instScale, 1e-3));
+           transformed = anchorPos + localDelta;
          }
        }`
     );
   };
 
   material.customProgramCacheKey = function () {
-    return `${prevKey ? prevKey.call(this) : ''}-cozycutout-v2-${keyTag}-${isDepth ? 'd' : 'c'}`;
+    return `${prevKey ? prevKey.call(this) : ''}-galadtuft-v1-${keyTag}-${isDepth ? 'd' : 'c'}`;
   };
   return material;
 }

@@ -2,7 +2,7 @@
 
 A walkable forest-stream scene built with Three.js.
 
-The look is inspired by [this post from Protopop Games](https://x.com/protopop/status/2065613107729145977) showing their game *Cozy Country* — a bright grassy valley with a foamy stream running through it. This project recreates that mood entirely procedurally: every texture (leaf clusters, bark, flowers, rocks, ground) is drawn on canvas at runtime, with no external art assets.
+The look is inspired by [this post from Protopop Games](https://x.com/protopop/status/2065613107729145977) showing their game *Cozy Country* — a bright grassy valley with a foamy stream running through it. The procedural **trees** are guided by [Galad (`@im_galad`) — Procedural NPR Stylized Trees](https://x.com/im_galad/status/2134783538012578254) (thumbnails saved in `references/im_galad/`). This project recreates that mood entirely procedurally: every texture (leaf clusters, bark, flowers, rocks, ground) is drawn on canvas at runtime, with no external art assets.
 
 ## Preview
 

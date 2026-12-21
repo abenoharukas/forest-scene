@@ -1,6 +1,6 @@
 # Architecture & Rendering Pipeline (`forest-scene`)
 
-Procedural 3D pastoral meadow, woodland & mountain-brook scene built with Three.js (`r169`) and zero external 3D/texture assets, styled after the **HakimiHamizi (`@HakimiHamizi`) Ghibli / Kazuo Oga Painterly Gouache** aesthetic (`references/HakimiHamizi/`).
+Procedural 3D pastoral meadow, woodland & mountain-brook scene built with Three.js (`r169`) and zero external 3D/texture assets, styled after the **HakimiHamizi (`@HakimiHamizi`) Ghibli / Kazuo Oga Painterly Gouache** aesthetic (`references/HakimiHamizi/`), with procedural NPR stylized **trees** targeting [Galad (`@im_galad`)](https://x.com/im_galad/status/2134783538012578254) (`references/im_galad/`).
 
 ## 1. Unified $C^2$ Smooth River-Valley Terrain (`src/streamPath.js`, `src/terrain.js`, `src/ground.js`)
 
@@ -35,3 +35,11 @@ Procedural 3D pastoral meadow, woodland & mountain-brook scene built with Three.
   - HalfFloat 4x MSAA `RenderPass` feeding `GouacheOutputShader`: Sobel structure tensor + anisotropic 4-quadrant Kuwahara brush filter (`82%` painted / `18%` crisp MSAA detail blend), subtle matte paper grain, and neutral-hue filmic tone mapping (`UnrealBloomPass` removed completely).
 - **Pastoral Landmarks (`src/garden.js`)**:
   - Hilltop weathered red-ochre clapboard **Gambrel Barn** (`#9e4c3b` walls, `#232b34` slate gambrel roof, warm twilight window glow, split-rail pasture fence) and a weathered cool driftwood ash-grey (`#6e6b62`) cambered plank footbridge across the brook.
+
+## 5. Tree Reference Direction (`src/trees.js`)
+
+All procedural trees (conifers and deciduous/birch) should reference [Galad (`@im_galad`) — Procedural NPR Stylized Trees (X)](https://x.com/im_galad/status/2134783538012578254) (saved thumbnails: `references/im_galad/2134783538012578254_video1_thumb.jpg`, `references/im_galad/2134783538012578254_video2_thumb.jpg`):
+
+- **Conifers / Spruces**: Asymmetrical tiered spire silhouettes with sweeping lateral boughs, clear negative space between tiers, feathered painterly dab/tuft edges (no spherical/conical blobs or stiff flat cards), and sturdy flared furrowed trunks.
+- **Deciduous / Birch**: Slender slightly curved pale trunk with dark horizontal lenticels and flared root base, visibly forking into light-colored secondary/tertiary branches that support separated, airy, asymmetrically stacked foliage clumps with sky showing through between sub-crowns.
+- **NPR Painterly Shading**: Crisp multi-step flat gouache value bands (deep shadow -> midtone -> sunlit highlight -> bright rim tips) that shift naturally with sky/lighting color (cool teal-blue pine under blue sky vs. olive-sage pine under warm neutral daylight).

@@ -163,7 +163,10 @@ function patch(mat, p) {
 
       ${p.isCanopy ? /* glsl */ `
         // ====================================================================
-        // HakimiHamizi Flat-Brush Chunky Gouache Foliage (refs 30, 31, 46)
+        // Galad (@im_galad) Crisp Multi-Step NPR Gouache Foliage Shader
+        //   - Relies on normal-transferred volumetric tuft-billboard clusters
+        //   - 4 crisp painterly bands (deep shadow -> mid -> sunlit -> bright rim)
+        //   - Driven by sub-crown normal + tuft dab luminance (NO noisy speckle!)
         // ====================================================================
         vec3 worldFormN  = normalize(vMacroCrown.xyz);
         float heightLift = vMacroCrown.w;
@@ -177,40 +180,42 @@ function patch(mat, p) {
         vec3 colMid   = (sprS * uSeason.x + sumS * uSeason.y + autS * uSeason.z + winS * uSeason.w);
         vec3 colDeep  = (sprD * uSeason.x + sumD * uSeason.y + autD * uSeason.z + winD * uSeason.w);
 
+        // Soft luminance from painted gouache tuft texture (0.42 dark lobes -> 0.92 bright crests)
         vec3 texSrgb = pow(clamp(diffuseColor.rgb, vec3(0.02), vec3(1.25)), vec3(0.454545));
         float texLum = dot(texSrgb, vec3(0.29, 0.59, 0.12));
-        float twigMask = 1.0 - smoothstep(0.20, 0.38, texLum);
-        float leafMicro = clamp(0.84 + (texLum - 0.50) * 0.62 + dabVal * 0.20, 0.68, 1.24);
+        float tuftBias = (texLum - 0.62) * 0.42;
 
         float ndl = dot(worldFormN, uSunBakeDir);
-        float realSun = smoothstep(0.14, 0.44, rawSunRatio);
-        float effectiveSunVis = min(deepSunVis, mix(0.16, 1.0, realSun)) * (1.0 - duskFactor * 0.74);
+        float realSun = smoothstep(0.10, 0.42, rawSunRatio);
+        float effectiveSunVis = min(deepSunVis, mix(0.28, 1.0, realSun)) * (1.0 - duskFactor * 0.74);
 
-        // CRISP 4-step HakimiHamizi gouache bands: ~25% deep shadow, ~45% vibrant emerald, ~30% sunlit mint/lime!
-        float wrapRaw = clamp((ndl + 0.36 + heightLift * 0.20 + puffJitter * 0.12 + dabVal * 0.24), 0.0, 1.0);
-        float litVal  = wrapRaw * (0.22 + 0.78 * effectiveSunVis) * (1.0 - hollowAO * 0.20);
-        float band1   = smoothstep(0.14, 0.19, litVal);
-        float band2   = smoothstep(0.36, 0.42, litVal);
-        float band3   = smoothstep(0.58, 0.65, litVal);
+        // Crisp 4-step flat gouache value bands (Galad style: clean shapes, bold silhouette readability!)
+        float wrapRaw = clamp(ndl * 0.68 + 0.44 + heightLift * 0.18 + puffJitter * 0.10 + tuftBias + dabVal * 0.08, 0.0, 1.0);
+        float litVal  = wrapRaw * (0.28 + 0.72 * effectiveSunVis) * (1.0 - hollowAO * 0.34);
+
+        float band1 = smoothstep(0.20, 0.24, litVal);
+        float band2 = smoothstep(0.43, 0.48, litVal);
+        float band3 = smoothstep(0.68, 0.74, litVal);
 
         float innerDepth = clamp(
-          hollowAO * 0.88 + max(0.0, -worldFormN.y) * 0.28 + (1.0 - heightLift) * 0.18 + (1.0 - exp(-leafDepthTau * 0.32)) * 0.22,
+          hollowAO * 0.92 + max(0.0, -worldFormN.y) * 0.24 + (1.0 - heightLift) * 0.16 + (1.0 - exp(-leafDepthTau * 0.26)) * 0.16,
           0.0, 1.0
         );
 
-        vec3 shdSrgb = mix(colDeep, colMid * 0.72, smoothstep(0.68, 0.22, innerDepth));
+        vec3 shdSrgb  = mix(colDeep, colMid * 0.68, smoothstep(0.72, 0.24, innerDepth));
         vec3 leafSrgb = mix(shdSrgb, colMid * 1.04, band1);
         leafSrgb = mix(leafSrgb, colLight, band2);
-        leafSrgb = mix(leafSrgb, colLight * vec3(1.18, 1.14, 0.96), band3 * (0.45 + 0.55 * tipMask));
-        leafSrgb *= leafMicro;
+        leafSrgb = mix(leafSrgb, colLight * vec3(1.18, 1.15, 0.96), band3 * (0.55 + 0.45 * tipMask));
 
-        leafSrgb = mix(leafSrgb, vec3(0.12, 0.11, 0.095) * (0.50 + 0.50 * band1), twigMask * 0.86);
-
-        // Subtle sunlit leaf-tip translucency
+        // Subtle cool-sky rim accent on shadowed upper edges (matches Galad cool blue-sky video!)
         vec3 V = normalize(cameraPosition - vToonWPos);
+        float fresnelRim = pow(1.0 - clamp(abs(dot(worldFormN, V)), 0.0, 1.0), 2.5);
+        leafSrgb = mix(leafSrgb, colLight * vec3(0.92, 1.06, 1.12), fresnelRim * (1.0 - band2) * max(0.0, worldFormN.y) * 0.18 * (1.0 - duskFactor));
+
+        // Gentle sunlit leaf-tip translucency
         float backSun = pow(clamp(dot(-V, uSunBakeDir), 0.0, 1.0), 3.0);
-        float sssAmt  = backSun * effectiveSunVis * tipMask * (1.0 - hollowAO * 0.85) * (1.0 - uSeason.w * 0.7);
-        leafSrgb += colLight * vec3(1.04, 1.10, 0.76) * sssAmt * 0.16;
+        float sssAmt  = backSun * effectiveSunVis * tipMask * (1.0 - hollowAO * 0.80) * (1.0 - uSeason.w * 0.7);
+        leafSrgb += colLight * vec3(1.06, 1.10, 0.80) * sssAmt * 0.14;
 
         leafSrgb = mix(leafSrgb, leafSrgb * duskTint, duskFactor * 0.80);
 

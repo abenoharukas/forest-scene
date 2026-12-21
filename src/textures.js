@@ -272,7 +272,199 @@ export function makeCozyPineBoughTexture(
 }
 
 // ============================================================================
-// 3. Cozy Country Fluffy Meadow Shrub Spray (Kept for backwards compatibility)
+// Galad (@im_galad) Style Procedural NPR Gouache Foliage Tuft Textures
+//   - makeGouacheTuftTexture(): broad scalloped brushstroke rosette for
+//     volumetric deciduous/birch puff clusters (zero thin twig wireframe noise!)
+//   - makePineTuftTexture(): asymmetrical feathered evergreen bough tuft with
+//     chunky sweeping needle lobes for drooping conifer tiers
+//   - makeBirchBarkTexture(): pale silver-cream birch bark with dark horizontal
+//     lenticel dashes and root-buttress crevice darkening
+// ============================================================================
+function drawGouacheDabBlob(ctx, cx, cy, rx, ry, rot, fillStyle) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(rot);
+  ctx.fillStyle = fillStyle;
+  ctx.beginPath();
+  const pts = 11;
+  for (let i = 0; i <= pts; i++) {
+    const a = (i / pts) * Math.PI * 2;
+    const wob = 0.80 + 0.28 * Math.sin(a * 3.0 + rot * 2.1) + 0.14 * Math.cos(a * 5.0 - rot * 1.4);
+    const px = Math.cos(a) * rx * wob;
+    const py = Math.sin(a) * ry * wob;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+export function makeGouacheTuftTexture(seed = 17) {
+  const S = 512;
+  const c = canvas(S, S);
+  const ctx = c.getContext('2d');
+  let s = (seed * 2654435761) >>> 0;
+  const rnd = () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  // Layer 1: Softly irregular chunky outer brushstroke lobes (torn-paper gouache silhouette!)
+  const nOuter = 16;
+  for (let i = 0; i < nOuter; i++) {
+    const a = (i / nOuter) * Math.PI * 2 + (rnd() - 0.5) * 0.28;
+    const r = 82 + rnd() * 64;
+    const cx = 256 + Math.cos(a) * r;
+    const cy = 256 + Math.sin(a) * r * 0.92;
+    const rx = 56 + rnd() * 34;
+    const ry = 38 + rnd() * 26;
+    const v = Math.round(118 + rnd() * 34);
+    drawGouacheDabBlob(ctx, cx, cy, rx, ry, a + (rnd() - 0.5) * 0.65, `rgb(${v},${v + 8},${v})`);
+  }
+
+  // Layer 2: Fuller mid-body gouache dabs for cohesive mass with scalloped edge notches
+  for (let i = 0; i < 20; i++) {
+    const a = rnd() * Math.PI * 2;
+    const r = rnd() * 102;
+    const cx = 256 + Math.cos(a) * r;
+    const cy = 256 + Math.sin(a) * r * 0.92;
+    const rx = 54 + rnd() * 34;
+    const ry = 40 + rnd() * 26;
+    const v = Math.round(156 + rnd() * 38);
+    drawGouacheDabBlob(ctx, cx, cy, rx, ry, a + (rnd() - 0.5) * 0.8, `rgb(${v},${v + 6},${v})`);
+  }
+
+  // Layer 3: Bright flat sunlit gouache dab crests toward upper half (drives crisp NPR rim steps!)
+  for (let i = 0; i < 14; i++) {
+    const a = rnd() * Math.PI * 2;
+    const r = rnd() * 96;
+    const cx = 256 + Math.cos(a) * r;
+    const cy = 236 + Math.sin(a) * r * 0.86;
+    const rx = 38 + rnd() * 28;
+    const ry = 28 + rnd() * 20;
+    const v = Math.round(196 + rnd() * 44);
+    drawGouacheDabBlob(ctx, cx, cy, rx, ry, (rnd() - 0.5) * Math.PI, `rgb(${v},${v + 4},${v})`);
+  }
+
+  // Layer 4: A few feathery detached micro-dabs just outside main lobe for painted leaf silhouette
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2 + rnd() * 0.5;
+    const r = 152 + rnd() * 34;
+    const cx = 256 + Math.cos(a) * r;
+    const cy = 256 + Math.sin(a) * r * 0.90;
+    const rx = 24 + rnd() * 18;
+    const ry = 16 + rnd() * 12;
+    const v = Math.round(176 + rnd() * 48);
+    drawGouacheDabBlob(ctx, cx, cy, rx, ry, a + (rnd() - 0.5) * 0.5, `rgb(${v},${v + 6},${v})`);
+  }
+
+  ctx.globalAlpha = 1;
+  return splitAlpha(c, '#a8b0a8');
+}
+
+export function makePineTuftTexture(seed = 29) {
+  const S = 512;
+  const c = canvas(S, S);
+  const ctx = c.getContext('2d');
+  let s = (seed * 2654435761) >>> 0;
+  const rnd = () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  // Broad sweeping feathered conifer tuft: wider horizontal mass with jagged drooping brush fingers!
+  // Layer 1: Dark cohesive back silhouette with 7 outward sweeping pine lobes
+  const lobes = [
+    { x: 256, y: 248, rx: 134, ry: 92, rot: 0, v: 112 },
+    { x: 146, y: 274, rx: 94, ry: 52, rot: -0.34, v: 108 },
+    { x: 366, y: 274, rx: 94, ry: 52, rot: 0.34, v: 108 },
+    { x: 116, y: 224, rx: 78, ry: 40, rot: -0.18, v: 124 },
+    { x: 396, y: 224, rx: 78, ry: 40, rot: 0.18, v: 124 },
+    { x: 196, y: 180, rx: 70, ry: 48, rot: -0.55, v: 132 },
+    { x: 316, y: 180, rx: 70, ry: 48, rot: 0.55, v: 132 },
+    { x: 256, y: 150, rx: 64, ry: 56, rot: 0, v: 142 },
+  ];
+  for (const lb of lobes) {
+    drawGouacheDabBlob(ctx, lb.x + (rnd() - 0.5) * 14, lb.y + (rnd() - 0.5) * 12, lb.rx, lb.ry, lb.rot, `rgb(${lb.v},${lb.v + 8},${lb.v})`);
+  }
+
+  // Layer 2: Serrated outward-sweeping chunky pine needle dabs
+  for (let i = 0; i < 24; i++) {
+    const side = i % 2 === 0 ? 1 : -1;
+    const f = rnd();
+    const cx = 256 + side * (28 + f * 158);
+    const cy = 152 + rnd() * 164 + f * 26;
+    const rx = 44 + rnd() * 34;
+    const ry = 20 + rnd() * 16;
+    const rot = side * (0.14 + f * 0.34) + (rnd() - 0.5) * 0.25;
+    const v = Math.round(140 + (1.0 - f * 0.35) * 58 + rnd() * 24);
+    drawGouacheDabBlob(ctx, cx, cy, rx, ry, rot, `rgb(${v},${v + 8},${v})`);
+  }
+
+  // Layer 3: Crisp sunlit upper bristle crests
+  for (let i = 0; i < 12; i++) {
+    const cx = 148 + rnd() * 216;
+    const cy = 144 + rnd() * 110;
+    const rx = 34 + rnd() * 24;
+    const ry = 18 + rnd() * 13;
+    const v = Math.round(196 + rnd() * 44);
+    drawGouacheDabBlob(ctx, cx, cy, rx, ry, (rnd() - 0.5) * 0.45, `rgb(${v},${v + 4},${v})`);
+  }
+
+  ctx.globalAlpha = 1;
+  return splitAlpha(c, '#9aa69a');
+}
+
+export function makeBirchBarkTexture() {
+  const W = 256, H = 512;
+  const c = canvas(W, H);
+  const ctx = c.getContext('2d');
+
+  // Pale cool silver-cream birch bark base (Galad ref birch!)
+  const grad = ctx.createLinearGradient(0, 0, W, 0);
+  grad.addColorStop(0, '#cfc9c4');
+  grad.addColorStop(0.45, '#e6e0db');
+  grad.addColorStop(0.75, '#d9d2cd');
+  grad.addColorStop(1, '#c8c1bc');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle vertical painterly streaks
+  for (let i = 0; i < 65; i++) {
+    const x = Math.random() * W;
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,250,245,0.22)' : 'rgba(128,118,112,0.12)';
+    ctx.fillRect(x, 0, 2 + Math.random() * 5, H);
+  }
+
+  // Iconic dark horizontal birch lenticel dashes & bark knots
+  for (let i = 0; i < 95; i++) {
+    const x = Math.random() * W;
+    const y = Math.random() * H;
+    const len = 10 + Math.random() * 44;
+    const thick = 1.6 + Math.random() * 3.4;
+    ctx.fillStyle = Math.random() > 0.35 ? 'rgba(42,34,30,0.88)' : 'rgba(72,62,56,0.68)';
+    ctx.beginPath();
+    ctx.ellipse(x, y, len * 0.5, thick * 0.5, (Math.random() - 0.5) * 0.08, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Subtle dark fissured root scars near bottom (v repeats, so light band at ends)
+  for (let i = 0; i < 14; i++) {
+    const x = Math.random() * W;
+    ctx.fillStyle = 'rgba(34,26,22,0.62)';
+    ctx.fillRect(x, H - 56 - Math.random() * 36, 4 + Math.random() * 8, 56 + Math.random() * 36);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 // ============================================================================
 export function makeCozyShrubTexture(
   palette = ['#2e4414', '#557424', '#86a236']
